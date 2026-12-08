@@ -14,8 +14,14 @@ Fixed:
   biased now; multi-token words are skipped and reported by `doctor`.
 - **Hermes config corruption.** A profile with `mcp_servers: {}` got a second
   `mcp_servers` key (strict YAML parsers reject the whole file). Flow-empty
-  mappings, comments and 4-space child indentation are handled, and the
+  mappings, comments, quoted keys and 4-space child indentation are handled, and the
   "already registered" check is scoped to the `mcp_servers` block.
+- **Config edits keep the file as it was.** CRLF files stay CRLF, a UTF-8
+  BOM is kept, multi-line TOML arrays and YAML block sequences (PyYAML's
+  indentless `- item` layout) of a managed key are replaced whole, entries
+  with their own indentation stay valid, a flow-style `backroom: {...}` is
+  refused instead of duplicated, and a YAML/TOML result that would not
+  parse is never written.
 - **Tool timeouts.** Codex (60 s default) and Hermes (300 s) could time out a
   consult that loads a model. Registrations now carry `tool_timeout_sec` /
   `startup_timeout_sec` (Codex, Grok) and `timeout` / `connect_timeout`
@@ -51,6 +57,10 @@ Fixed:
   generation, and the CLI printed a raw traceback). A consult or image call
   whose server disappears mid-request now restarts it once under the lock
   and retries; network errors in the CLI are one log line with exit 1.
+- **A proxied machine could not see its own servers.** With `HTTP_PROXY` /
+  `HTTPS_PROXY` set, every call to 127.0.0.1 went to the proxy, so the forge
+  waited out the load timeout on a server that was already up. Loopback
+  calls now bypass proxies; model downloads still use them.
 - Images are validated before any GPU swap; a server process that dies on
   start fails fast with its log tail instead of a 4-minute wait; log handles
   no longer leak in the long-running MCP process; the logit-bias retry runs
@@ -66,15 +76,19 @@ Added:
   proper parse/unknown-tool errors.
 - Text brain idle sleep: llama-server unloads the weights after 15 idle
   minutes and reloads on the next request (`BACKROOM_SLEEP_IDLE`, `0` = off).
+  A waking consult says so in its note, and MCP calls send a progress
+  heartbeat every 10 s while a reload or a long prompt keeps them silent.
 - Faster cold loads from slow drives: the text brain reads its weights with
   plain sequential reads (`--load-mode none`; `BACKROOM_LOAD_MODE` overrides).
   A 10.5 GB load from a SATA HDD took 175 s instead of timing out; the load
   wait is now 900 s (`BACKROOM_LOAD_WAIT`), the GPU-lock wait 600 s
   (`BACKROOM_LOCK_WAIT`).
+- More MCP clients registered when present: Gemini CLI (`timeout` 900000 ms),
+  VS Code agent mode (`servers` in the user `mcp.json`) and Claude Desktop.
 - `doctor [--json]`: runtime, model hash, preset bias resolution, ports,
   VRAM, per-app registration and skill ownership in one pass.
 - `status --json`; `ask` reads the brief from stdin or `--file` and prints
-  `--json`; `test --vision` probes the vision path with a generated image.
+  `--json` (stdout carries only the answer; diagnostics go to stderr); `test --vision` probes the vision path with a generated image.
 - Images may be given as `file://` URIs or `data:image/...` URLs.
 - `logs/backroom.log`: timestamped forge events and every MCP tool call
   (tool, outcome, duration), rotated at 1 MB; llama-server logs rotate at 5 MB.

@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 set "PY=python"
-where python >nul 2>nul || set "PY=py -3"
+python -c "import sys" >nul 2>nul || set "PY=py -3"
 %PY% --version >nul 2>nul
 if errorlevel 1 (
   echo Python 3.10+ was not found on PATH ^(tried "python" and "py -3"^).

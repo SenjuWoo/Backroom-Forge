@@ -68,7 +68,12 @@ Runtime behaviour that keeps it comfortable:
   bounds the wait.
 - The text brain unloads itself after `BACKROOM_SLEEP_IDLE` seconds idle
   (default 900, llama-server `--sleep-idle-seconds`); the process and port
-  stay up and the next request reloads the weights.
+  stay up and the next request reloads the weights. Measured: 12984 MiB ->
+  2833 MiB used after the idle window, `/health` and `/v1/models` keep
+  answering while asleep (`/props` reports `is_sleeping`), and the waking
+  request reloaded from the HDD in 212 s. MCP calls send a progress
+  heartbeat every 10 s during such a reload; set `BACKROOM_SLEEP_IDLE=0` to
+  keep the weights resident if the GPU is not needed for anything else.
 - Text and vision brains swap automatically per call; generation speed on a
   free 16 GB card was ~40+ tok/s in testing (contention from other GPU apps
   drops this sharply — hence the preflight).

@@ -85,9 +85,14 @@ config it touches:
 | Codex | `[mcp_servers.backroom]` (with `tool_timeout_sec = 900`) + routing skill |
 | Grok | `[mcp_servers.backroom]` (with `tool_timeout_sec = 900`) |
 | Kimi | `mcpServers.backroom` |
+| Gemini CLI | `mcpServers.backroom` (with `timeout: 900000` ms) |
+| VS Code (agent mode) | `servers.backroom` (`type: stdio`) in the user `mcp.json` |
+| Claude Desktop | `mcpServers.backroom` in `claude_desktop_config.json` |
 
+Apps are configured only when their config file already exists.
 Every MCP client also receives the server's own instructions on when to
-consult it, so apps without the skill (Grok, Kimi) still route sensitive
+consult it, so apps without the skill (Grok, Kimi, Gemini CLI, VS Code)
+still route sensitive
 work here. The routing skill is written only where no other copy exists:
 a copy installed by another tool is never overwritten or removed.
 
@@ -194,8 +199,10 @@ model and the pinned llama.cpp included.
   the one in the state file — and never touches a different program that
   happens to use the port.
 - The text brain sleeps after 15 idle minutes (weights unloaded, VRAM
-  freed) and reloads on the next request. `BACKROOM_SLEEP_IDLE=<seconds>`
-  changes that, `0` turns it off.
+  freed) and reloads on the next request. A reload takes seconds from an
+  SSD and a few minutes from a hard drive; MCP calls keep sending progress
+  while it runs. `BACKROOM_SLEEP_IDLE=<seconds>` changes the window, `0`
+  keeps the weights resident.
 
 ### Environment variables
 

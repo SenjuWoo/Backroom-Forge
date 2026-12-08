@@ -183,11 +183,11 @@ def _rotate(path: Path, max_bytes: int) -> None:
 
 
 def log(msg: str) -> None:
-    """Console line (stderr in MCP mode — stdout carries only JSON-RPC) plus a
-    timestamped copy in logs/backroom.log so the next failure has evidence."""
-    stream = sys.stderr if MCP_MODE else sys.stdout
+    """Diagnostic line on stderr (stdout carries only results: JSON-RPC in MCP
+    mode, the answer / --json in the CLI) plus a timestamped copy in
+    logs/backroom.log so the next failure has evidence."""
     try:
-        print(f"[backroom] {msg}", file=stream, flush=True)
+        print(f"[backroom] {msg}", file=sys.stderr, flush=True)
     except (OSError, ValueError):
         pass
     try:
@@ -506,11 +506,27 @@ def looks_like_refusal(text: str) -> bool:
     return bool(_REFUSAL_RE.search(norm[:600]))
 
 
+_LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1", "[::1]")
+_DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def urlopen(req, timeout: float):
+    """urllib.urlopen that never sends loopback traffic through HTTP(S)_PROXY
+    (urllib applies env proxies to 127.0.0.1 unless NO_PROXY lists it, which
+    made a proxied machine unable to see its own llama-servers). Remote URLs
+    keep the user's proxy settings."""
+    url = req.full_url if isinstance(req, urllib.request.Request) else str(req)
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    if host in _LOOPBACK_HOSTS:
+        return _DIRECT_OPENER.open(req, timeout=timeout)
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
 def http_json(method: str, url: str, payload: dict | None = None, timeout: float = 10):
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(url, data=data, method=method,
                                  headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8", "replace"))
 
 
@@ -597,6 +613,15 @@ def server_up(base_url: str = BASE_URL, timeout: float = 3) -> bool:
     try:
         http_json("GET", base_url.rstrip("/") + "/models", timeout=timeout)
         return True
+    except Exception:
+        return False
+
+
+def server_sleeping(base_url: str) -> bool:
+    """llama-server unloaded its weights after --sleep-idle-seconds (GET /props
+    is_sleeping); the next request reloads them. Unknown -> False."""
+    try:
+        return bool(http_json("GET", _server_root(base_url) + "/props", timeout=5).get("is_sleeping"))
     except Exception:
         return False
 
@@ -1145,17 +1170,14 @@ def chat(base_url: str, messages: list, model: str, temperature: float = 0.7,
     if on_progress is None and cancelled is None:
         resp = http_json("POST", url, _chat_payload(messages, model, temperature, max_tokens,
                                                     thinking_off, top_p, logit_bias, False), timeout=timeout)
-        choices = resp.get("choices") or []
-        if not choices:
-            raise RuntimeError(f"empty chat response from {base_url}: {str(resp)[:300]}")
-        return strip_think(choices[0].get("message", {}).get("content", "") or "")
+        return _first_content(resp, base_url)
     payload = _chat_payload(messages, model, temperature, max_tokens, thinking_off, top_p, logit_bias, True)
     req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), method="POST",
                                  headers={"Content-Type": "application/json", "Accept": "text/event-stream"})
     parts: list[str] = []
     other: list[bytes] = []
     saw_event = False
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urlopen(req, timeout=timeout) as resp:
         for raw in resp:
             if cancelled and cancelled():
                 raise RuntimeError("cancelled by client")
@@ -1178,12 +1200,22 @@ def chat(base_url: str, messages: list, model: str, temperature: float = 0.7,
             if on_progress:
                 on_progress(sum(len(p) for p in parts))
     if not saw_event:  # backend ignored stream=true and sent one JSON body
-        resp_obj = json.loads(b"".join(other).decode("utf-8", "replace") or "{}")
-        choices = resp_obj.get("choices") or []
-        if not choices:
-            raise RuntimeError(f"empty chat response from {base_url}: {str(resp_obj)[:300]}")
-        return strip_think(choices[0].get("message", {}).get("content", "") or "")
+        try:
+            resp_obj = json.loads(b"".join(other).decode("utf-8", "replace") or "{}")
+        except ValueError:
+            raise RuntimeError(f"unreadable chat response from {base_url}: "
+                               f"{b''.join(other)[:300]!r}") from None
+        return _first_content(resp_obj, base_url)
     return strip_think("".join(parts))
+
+
+def _first_content(resp, base_url: str) -> str:
+    """Text of the first choice of a chat completion; a malformed body is a
+    one-line RuntimeError, never a KeyError/TypeError traceback."""
+    try:
+        return strip_think(resp["choices"][0]["message"].get("content") or "")
+    except (KeyError, IndexError, TypeError, AttributeError):
+        raise RuntimeError(f"empty or malformed chat response from {base_url}: {str(resp)[:300]}") from None
 
 
 # ------------------------------------------------------------------ consult
@@ -1191,7 +1223,7 @@ def chat(base_url: str, messages: list, model: str, temperature: float = 0.7,
 def _clamp_tokens(max_tokens, ctx: int) -> int:
     try:
         n = int(max_tokens)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):  # None, "abc", inf/nan
         n = 1200
     return max(16, min(n, max(256, ctx - 2048)))
 
@@ -1216,6 +1248,10 @@ def consult(prompt: str, mode: str = "plan", context: str = "",
     t0 = time.time()
     with Lease("text") as lease:
         note = ensure_text(on_wait=(lambda m: on_progress(m)) if on_progress else None, lease=lease)
+        if not external_backend() and server_sleeping(BASE_URL):
+            note = (note + "; " if note and "already up" not in note else "") +                 "text brain was idle-asleep; reloaded its weights"
+            if on_progress:
+                on_progress("waking the text brain (reloading weights from disk)")
         bias_report: dict = {}
         bias = resolve_logit_bias(BASE_URL, preset.get("logit_bias", []), bias_report) if preset else None
 
@@ -1631,6 +1667,9 @@ STARTUP_TIMEOUT_SEC = 120
 _MANAGED_KEYS = {"command", "args", "timeout", "connect_timeout", "tool_timeout_sec", "startup_timeout_sec"}
 
 
+_WS_BOM = "\ufeff \t\r\n"  # whitespace plus a UTF-8 byte-order mark
+
+
 def _fwd(p: str) -> str:
     return str(p).replace("\\", "/")
 
@@ -1649,7 +1688,7 @@ def _is_blank_or_comment(line: str) -> bool:
     return not s or s.startswith("#")
 
 
-_YAML_KEY_RE = re.compile(r"^mcp_servers:[ \t]*(?P<rest>[^#\n]*?)[ \t]*(#.*)?$")
+_YAML_KEY_RE = re.compile(r"""^(?:mcp_servers|"mcp_servers"|'mcp_servers')[ \t]*:[ \t]*(?P<rest>[^#\n]*?)[ \t]*(#.*)?$""")
 
 
 def _yaml_block(lines: list[str]):
@@ -1678,22 +1717,28 @@ def _yaml_block(lines: list[str]):
     return None
 
 
+_YAML_ENTRY_KEY = r"""(?:backroom|"backroom"|'backroom')[ \t]*:"""
+
+
 def _yaml_entry(lines: list[str], start: int, end: int, child: int):
-    """(entry_start, entry_end) of `backroom:` inside the block, or None."""
-    rx = re.compile(r"^" + " " * child + r"backroom:[ \t]*(#.*)?$")
+    """(entry_start, entry_end, flow) of the `backroom:` key inside the block,
+    or None. `flow` is True when its value sits on the key line ({...})."""
+    rx = re.compile(r"^" + " " * child + _YAML_ENTRY_KEY + r"[ \t]*(?P<rest>[^#\r\n]*?)[ \t]*(#.*)?$")
     for j in range(start, end):
-        if rx.match(lines[j].rstrip("\r\n")):
+        m = rx.match(lines[j].rstrip("\r\n"))
+        if m:
             k = j + 1
             while k < end and (_is_blank_or_comment(lines[k]) or _indent_of(lines[k]) > child):
                 k += 1
             while k > j + 1 and _is_blank_or_comment(lines[k - 1]):
                 k -= 1
-            return j, k
+            return j, k, bool(m.group("rest"))
     return None
 
 
-def _yaml_entry_lines(python_exe: str, script: str, child: int, keep: list[str], nl: str) -> list[str]:
-    pad, pad2 = " " * child, " " * (child * 2)
+def _yaml_entry_lines(python_exe: str, script: str, child: int, keep: list[str], nl: str,
+                      inner: int | None = None) -> list[str]:
+    pad, pad2 = " " * child, " " * (inner if inner is not None else child * 2)
     out = [f"{pad}backroom:{nl}",
            f"{pad2}command: {_q(_fwd(python_exe))}{nl}",
            f"{pad2}args: [{_q(_fwd(script))}, \"mcp\"]{nl}",
@@ -1702,23 +1747,59 @@ def _yaml_entry_lines(python_exe: str, script: str, child: int, keep: list[str],
     return out + keep
 
 
-def _yaml_unmanaged(lines: list[str], j: int, k: int, child: int) -> list[str]:
-    """Direct children of the entry (and their sub-lines) whose key we do not manage."""
+def _yaml_inner_indent(lines: list[str], j: int, k: int) -> int | None:
+    """Indent of the entry's own keys (the first content line under it)."""
+    for ln in lines[j + 1:k]:
+        if not _is_blank_or_comment(ln):
+            return _indent_of(ln)
+    return None
+
+
+def _yaml_unmanaged(lines: list[str], j: int, k: int, inner: int) -> list[str]:
+    """The entry's direct keys we do not manage, each with everything that
+    belongs to its value: deeper lines and `- item` lines at the key's own
+    indent (YAML's indentless block sequence, PyYAML's default layout)."""
     keep, keeping = [], False
     for ln in lines[j + 1:k]:
         body = ln.rstrip("\r\n")
-        if not _is_blank_or_comment(body) and _indent_of(body) <= child * 2:
-            key = body.strip().split(":", 1)[0].strip()
-            keeping = key not in _MANAGED_KEYS
+        if not _is_blank_or_comment(body) and _indent_of(body) <= inner:
+            stripped = body.strip()
+            if not (stripped == "-" or stripped.startswith("- ")):
+                key = stripped.split(":", 1)[0].strip().strip("'\"")
+                keeping = key not in _MANAGED_KEYS
         if keeping:
             keep.append(ln)
     return keep
 
 
+def _yaml_valid(text: str) -> bool:
+    """Parse check when PyYAML is importable (it is not a dependency); the
+    line editor is the primary safety, this catches what it cannot see."""
+    try:
+        import yaml  # type: ignore[import-not-found]
+    except Exception:
+        return True
+    try:
+        yaml.safe_load(text)
+        return True
+    except Exception:
+        return False
+
+
 def yaml_add_mcp(text: str, python_exe: str, script: str) -> tuple[str, bool]:
     """Upsert mcp_servers.backroom in a Hermes config.yaml (line-based: keeps
-    comments and formatting). Raises ValueError on a non-empty flow mapping
-    it cannot edit safely."""
+    comments and formatting). Raises ValueError on a flow mapping it cannot
+    edit safely, or when the result would not parse."""
+    bom = "\ufeff" if text.startswith("\ufeff") else ""
+    text = text[len(bom):]
+    new, did = _yaml_add(text, python_exe, script)
+    new = bom + new
+    if did and _yaml_valid(text) and not _yaml_valid(new[len(bom):]):
+        raise ValueError("YAML edit would not parse — left unchanged; add the backroom entry by hand")
+    return new, did
+
+
+def _yaml_add(text: str, python_exe: str, script: str) -> tuple[str, bool]:
     nl = "\r\n" if "\r\n" in text else "\n"
     lines = text.splitlines(keepends=True)
     blk = _yaml_block(lines)
@@ -1736,8 +1817,13 @@ def yaml_add_mcp(text: str, python_exe: str, script: str) -> tuple[str, bool]:
     if ent is None:
         lines[key_i + 1:key_i + 1] = _yaml_entry_lines(python_exe, script, child, [], nl)
         return "".join(lines), True
-    j, k = ent
-    new = _yaml_entry_lines(python_exe, script, child, _yaml_unmanaged(lines, j, k, child), nl)
+    j, k, flow = ent
+    if flow:
+        raise ValueError("mcp_servers.backroom is written in flow style ({...}) — "
+                         "rewrite it as a block or remove it, then run configure")
+    inner = _yaml_inner_indent(lines, j, k)
+    new = _yaml_entry_lines(python_exe, script, child,
+                            _yaml_unmanaged(lines, j, k, inner) if inner is not None else [], nl, inner)
     if [ln.rstrip("\r\n") for ln in lines[j:k]] == [ln.rstrip("\r\n") for ln in new]:
         return text, False
     lines[j:k] = new
@@ -1745,6 +1831,9 @@ def yaml_add_mcp(text: str, python_exe: str, script: str) -> tuple[str, bool]:
 
 
 def yaml_remove_mcp(text: str) -> tuple[str, bool]:
+    if text.startswith("\ufeff"):
+        new, did = yaml_remove_mcp(text[1:])
+        return "\ufeff" + new, did
     lines = text.splitlines(keepends=True)
     blk = _yaml_block(lines)
     if blk is None or blk[3]:
@@ -1753,7 +1842,7 @@ def yaml_remove_mcp(text: str) -> tuple[str, bool]:
     ent = _yaml_entry(lines, key_i + 1, end, child)
     if ent is None:
         return text, False
-    del lines[ent[0]:ent[1]]
+    del lines[ent[0]:ent[1]]  # a flow-style entry is one line: removed whole
     blk2 = _yaml_block(lines)
     if blk2 and blk2[1] == blk2[0] + 1:  # block now empty: keep a valid empty mapping
         nl = "\r\n" if lines[blk2[0]].endswith("\r\n") else "\n"
@@ -1762,7 +1851,7 @@ def yaml_remove_mcp(text: str) -> tuple[str, bool]:
 
 
 _TOML_HEADER_RE = re.compile(r'^\s*\[\s*mcp_servers\s*\.\s*(?:"backroom"|\'backroom\'|backroom)\s*\]\s*(#.*)?$')
-_TOML_SUB_RE = re.compile(r'^\s*\[\s*mcp_servers\s*\.\s*(?:"backroom"|\'backroom\'|backroom)\s*\.')
+_TOML_SUB_RE = re.compile(r'^\s*\[\[?\s*mcp_servers\s*\.\s*(?:"backroom"|\'backroom\'|backroom)\s*\.')  # [..] and [[..]]
 _TOML_ANY_HEADER_RE = re.compile(r"^\s*\[")
 
 
@@ -1782,6 +1871,60 @@ def toml_block(python_exe: str, script: str, keep: list[str] | None = None, nl: 
              f"args = [{_q(_fwd(script))}, \"mcp\"]{nl}",
              f"startup_timeout_sec = {STARTUP_TIMEOUT_SEC}{nl}",
              f"tool_timeout_sec = {TOOL_TIMEOUT_SEC}{nl}"] + (keep or []))
+
+
+def _toml_open_depth(text: str, depth: int, in_ml: str | None) -> tuple[int, str | None]:
+    """Track [ ] / { } nesting and multi-line strings across one line of a
+    TOML value, ignoring brackets inside strings and comments."""
+    i, n = 0, len(text)
+    while i < n:
+        if in_ml:
+            if in_ml == '"""' and text[i] == "\\":
+                i += 2  # escaped char (\" or \\) inside a basic multi-line string
+                continue
+            if text.startswith(in_ml, i):
+                i, in_ml = i + 3, None
+            else:
+                i += 1
+            continue
+        c = text[i]
+        if text.startswith('"""', i) or text.startswith("'''", i):
+            in_ml = text[i:i + 3]
+            i += 3
+            continue
+        if c in "\"'":
+            j = i + 1
+            while j < n and text[j] != c:
+                j += 2 if (c == '"' and text[j] == "\\") else 1
+            i = j + 1
+            continue
+        if c == "#":
+            break
+        if c in "[{":
+            depth += 1
+        elif c in "]}":
+            depth -= 1
+        i += 1
+    return depth, in_ml
+
+
+def _toml_key_groups(body: list[str]) -> list[list[str]]:
+    """Split a table body into one group per key = value (with every
+    continuation line of a multi-line array, inline table or string);
+    blank and comment lines between keys form their own groups."""
+    groups: list[list[str]] = []
+    depth, in_ml = 0, None
+    for ln in body:
+        if depth > 0 or in_ml:
+            groups[-1].append(ln)
+        else:
+            groups.append([ln])
+            if "=" not in ln or _is_blank_or_comment(ln):
+                continue
+        part = ln.split("=", 1)[1] if (len(groups[-1]) == 1 and "=" in ln) else ln
+        depth, in_ml = _toml_open_depth(part.rstrip("\r\n"), depth, in_ml)
+        depth = max(depth, 0)
+    return groups
 
 
 def _toml_valid(text: str) -> bool:
@@ -1806,11 +1949,12 @@ def toml_add_mcp(text: str, python_exe: str, script: str) -> tuple[str, bool]:
     else:
         i, k = found
         keep = []
-        for ln in lines[i + 1:k]:
-            key = ln.split("=", 1)[0].strip()
-            if "=" in ln and key in _MANAGED_KEYS:
-                continue
-            keep.append(ln)
+        for group in _toml_key_groups(lines[i + 1:k]):
+            head = group[0]
+            key = head.split("=", 1)[0].strip().strip("'\"")
+            if "=" in head and key in _MANAGED_KEYS:
+                continue  # drops the whole value, multi-line arrays included
+            keep.extend(group)
         while keep and not keep[-1].strip():
             keep.pop()
         trailing = [ln for ln in lines[i + 1:k][::-1]]
@@ -1848,37 +1992,79 @@ def toml_remove_mcp(text: str) -> tuple[str, bool]:
     return new, changed
 
 
-def json_add_mcp(text: str, python_exe: str, script: str) -> tuple[str, bool]:
-    data = json.loads(text) if text.strip() else {}
-    servers = data.setdefault("mcpServers", {})
+# JSON config flavours: (servers key, fields we manage besides command/args).
+# Gemini CLI's per-server `timeout` is in milliseconds (default 600000);
+# VS Code's mcp.json keys servers under "servers" with an explicit type.
+JSON_FLAVORS = {
+    "json": ("mcpServers", {}),
+    "json-gemini": ("mcpServers", {"timeout": TOOL_TIMEOUT_SEC * 1000}),
+    "json-vscode": ("servers", {"type": "stdio"}),
+}
+
+
+def _json_servers(data, kind: str, create: bool):
+    key = JSON_FLAVORS.get(kind, JSON_FLAVORS["json"])[0]
+    if not isinstance(data, dict):
+        raise ValueError("config root is not a JSON object")
+    servers = data.get(key)
+    if servers is None and create:  # absent or `null`
+        servers = data[key] = {}
+    if servers is not None and not isinstance(servers, dict):
+        raise ValueError(f"'{key}' is not a JSON object")
+    return servers
+
+
+def json_add_mcp(text: str, python_exe: str, script: str, kind: str = "json") -> tuple[str, bool]:
+    data = json.loads(text.lstrip("\ufeff")) if text.strip(_WS_BOM) else {}
+    servers = _json_servers(data, kind, create=True)
     cur = servers.get("backroom") if isinstance(servers.get("backroom"), dict) else {}
     want = dict(cur)
     want.update({"command": python_exe, "args": [script, "mcp"]})
+    want.update(JSON_FLAVORS.get(kind, JSON_FLAVORS["json"])[1])
     if cur == want:
         return text, False
     servers["backroom"] = want
-    return json.dumps(data, indent=2, ensure_ascii=False) + "\n", True
+    return _json_dump(data, text), True
 
 
-def json_remove_mcp(text: str) -> tuple[str, bool]:
-    data = json.loads(text) if text.strip() else {}
-    servers = data.get("mcpServers", {})
+def _json_dump(data, original: str) -> str:
+    """Re-serialise keeping the file's line ending and leading BOM."""
+    nl = "\r\n" if "\r\n" in original else "\n"
+    bom = "\ufeff" if original.startswith("\ufeff") else ""
+    return bom + json.dumps(data, indent=2, ensure_ascii=False).replace("\n", nl) + nl
+
+
+def json_remove_mcp(text: str, kind: str = "json") -> tuple[str, bool]:
+    data = json.loads(text.lstrip("\ufeff")) if text.strip(_WS_BOM) else {}
+    servers = _json_servers(data, kind, create=False) or {}
     if "backroom" not in servers:
         return text, False
     del servers["backroom"]
-    return json.dumps(data, indent=2, ensure_ascii=False) + "\n", True
+    return _json_dump(data, text), True
 
 
 def registration_state(kind: str, text: str) -> dict:
     """{'present', 'command', 'script', 'timeout'} parsed from one config."""
     st = {"present": False, "command": "", "script": "", "timeout": None}
     try:
-        if kind == "json":
-            e = (json.loads(text or "{}").get("mcpServers") or {}).get("backroom")
+        if kind.startswith("json"):
+            e = (_json_servers(json.loads(text.lstrip("\ufeff") or "{}"), kind, create=False) or {}).get("backroom")
             if isinstance(e, dict):
                 args = e.get("args") or []
+                to = e.get("timeout")
+                timeout = ((to / 1000.0 if isinstance(to, (int, float)) else None)
+                           if kind == "json-gemini" else "client default")
                 st.update(present=True, command=str(e.get("command", "")),
-                          script=str(args[0]) if args else "", timeout="client default")
+                          script=str(args[0]) if args else "", timeout=timeout)
+        elif kind == "toml" and tomllib is not None and _toml_valid(text):
+            # a real parse handles escapes ("C:\\Python\\python.exe") and inline tables
+            e = (tomllib.loads(text).get("mcp_servers") or {}).get("backroom")
+            if isinstance(e, dict):
+                args = e.get("args") or []
+                to = e.get("tool_timeout_sec")
+                st.update(present=True, command=str(e.get("command", "")),
+                          script=str(args[0]) if args else "",
+                          timeout=float(to) if isinstance(to, (int, float)) else None)
         elif kind == "toml":
             lines = text.splitlines(keepends=True)
             f = _toml_find(lines)
@@ -1919,7 +2105,7 @@ def registration_verdict(kind: str, text: str, script: str | None = None) -> str
         return f"STALE (points to {st['script']}) — run configure"
     if st["command"] and not Path(st["command"]).exists() and not shutil.which(st["command"]):
         return f"STALE (python {st['command']} missing) — run configure"
-    if kind != "json" and (st["timeout"] or 0) < TOOL_TIMEOUT_SEC:
+    if not isinstance(st["timeout"], str) and (st["timeout"] or 0) < TOOL_TIMEOUT_SEC:
         return "registered (no long tool timeout — run configure)"
     return "registered"
 
@@ -1958,10 +2144,14 @@ def hermes_configs() -> list[Path]:
 
 def app_targets() -> list[dict]:
     home = Path.home()
+    appdata = Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming")
     targets = [{"app": "Hermes", "path": cfg, "kind": "yaml"} for cfg in hermes_configs()]
     for name, p, kind in [
         ("Claude Code", home / ".claude.json", "json"),
+        ("Claude Desktop", appdata / "Claude" / "claude_desktop_config.json", "json"),
         ("Kimi", home / ".kimi-code" / "mcp.json", "json"),
+        ("Gemini CLI", home / ".gemini" / "settings.json", "json-gemini"),
+        ("VS Code", appdata / "Code" / "User" / "mcp.json", "json-vscode"),
         ("Codex", home / ".codex" / "config.toml", "toml"),
         ("Grok", home / ".grok" / "config.toml", "toml"),
     ]:
@@ -2033,22 +2223,32 @@ def configure_skill(skills_root: Path, body: str) -> str:
     return "installed" if owner == "missing" else "updated"
 
 
-def _edit_config(t: dict, adding: bool) -> tuple[bool, str]:
+def read_config(p: Path) -> tuple[str, bool]:
+    """(text, had_bom) with line endings untouched (CRLF configs stay CRLF)
+    and a UTF-8 BOM stripped so key matching and json.loads see the content."""
+    raw = p.read_bytes().decode("utf-8")
+    return (raw[1:], True) if raw.startswith("\ufeff") else (raw, False)
+
+
+def _edit_config(t: dict, adding: bool, _retry: int = 0) -> tuple[bool, str]:
     p: Path = t["path"]
     script, python_exe = str(ROOT / "backroom.py"), sys.executable
-    text = p.read_text(encoding="utf-8")
+    text, bom = read_config(p)
     if t["kind"] == "yaml":
         new, did = yaml_add_mcp(text, python_exe, script) if adding else yaml_remove_mcp(text)
     elif t["kind"] == "toml":
         new, did = toml_add_mcp(text, python_exe, script) if adding else toml_remove_mcp(text)
     else:
-        new, did = json_add_mcp(text, python_exe, script) if adding else json_remove_mcp(text)
+        new, did = (json_add_mcp(text, python_exe, script, t["kind"]) if adding
+                    else json_remove_mcp(text, t["kind"]))
     if not did:
         return False, ""
-    if p.read_text(encoding="utf-8") != text:  # the app rewrote it meanwhile: redo on fresh text
-        return _edit_config(t, adding)
+    if read_config(p)[0] != text:  # the app rewrote it meanwhile: redo on fresh text
+        if _retry >= 3:
+            raise ValueError("config keeps changing under us — close the app and run configure again")
+        return _edit_config(t, adding, _retry + 1)
     bak = _backup(p)
-    write_text_atomic(p, new)
+    write_text_atomic(p, ("\ufeff" if bom else "") + new)
     return True, bak.name
 
 
@@ -2328,7 +2528,7 @@ def registrations() -> list[dict]:
     out = []
     for t in app_targets():
         try:
-            verdict = registration_verdict(t["kind"], t["path"].read_text(encoding="utf-8"))
+            verdict = registration_verdict(t["kind"], read_config(t["path"])[0])
         except Exception as e:
             verdict = f"unreadable ({type(e).__name__})"
         out.append({"app": t["app"], "path": str(t["path"]), "state": verdict})
@@ -2363,37 +2563,67 @@ class _McpServer:
             msg["result"] = result
         self.send(msg)
 
+    HEARTBEAT_SEC = 10
+
     def _progress_cb(self, token):
+        """(callback, stop). The callback sends throttled progress; a heartbeat
+        thread repeats the last message every HEARTBEAT_SEC while the call is
+        otherwise silent (a weight reload or long prompt can take minutes), so
+        clients that reset their timeout on progress never give up early."""
         if token is None:
-            return None
-        state = {"n": 0, "last": 0.0}
+            return None, (lambda: None)
+        state = {"n": 0, "last": 0.0, "msg": "working", "t0": time.time()}
+        lock = threading.Lock()
+        done = threading.Event()
+
+        def _emit(message: str) -> None:
+            with lock:  # strictly increasing across threads, and never after stop()
+                if done.is_set():
+                    return
+                state["n"] += 1
+                state["last"] = time.time()
+                self.send({"jsonrpc": "2.0", "method": "notifications/progress",
+                           "params": {"progressToken": token, "progress": state["n"], "message": str(message)}})
+
+        def stop() -> None:
+            with lock:
+                done.set()
 
         def cb(message: str) -> None:
-            now = time.time()
-            if now - state["last"] < 1.5:
+            state["msg"] = str(message)
+            if time.time() - state["last"] < 1.5:
                 return
-            state["last"] = now
-            state["n"] += 1
-            self.send({"jsonrpc": "2.0", "method": "notifications/progress",
-                       "params": {"progressToken": token, "progress": state["n"], "message": str(message)}})
-        return cb
+            _emit(message)
+
+        def _beat() -> None:
+            while not done.wait(1.0):
+                if time.time() - state["last"] >= self.HEARTBEAT_SEC:
+                    _emit(f"{state['msg']} ({int(time.time() - state['t0'])}s)")
+        threading.Thread(target=_beat, daemon=True).start()
+        return cb, stop
 
     def _tool_worker(self, req_id, params: dict) -> None:
         name = str(params.get("name", ""))
-        token = (params.get("_meta") or {}).get("progressToken")
+        meta = params.get("_meta")
+        token = meta.get("progressToken") if isinstance(meta, dict) else None
         t0 = time.time()
+        on_progress, stop_progress = self._progress_cb(token)
         try:
-            result = mcp_call(name, params.get("arguments") or {}, on_progress=self._progress_cb(token),
+            result = mcp_call(name, params.get("arguments") or {}, on_progress=on_progress,
                               cancelled=lambda: req_id in self.cancelled)
             outcome = "ok"
         except _UnknownTool as e:
-            if req_id not in self.cancelled:
+            if req_id in self.cancelled:
+                self.cancelled.discard(req_id)
+            else:
                 self.reply(req_id, error={"code": -32602, "message": str(e)})
             log(f"mcp tools/call {name}: unknown tool")
             return
         except Exception as e:
             result = {"content": [{"type": "text", "text": f"backroom error: {e}"}], "isError": True}
             outcome = f"error: {type(e).__name__}: {str(e)[:200]}"
+        finally:
+            stop_progress()
         log(f"mcp tools/call {name}: {outcome} ({time.time() - t0:.1f}s)")
         if req_id in self.cancelled:
             self.cancelled.discard(req_id)
@@ -2404,6 +2634,10 @@ class _McpServer:
         method = req.get("method", "")
         req_id = req.get("id")
         params = req.get("params") or {}
+        if not isinstance(params, dict):
+            if req_id is not None:
+                self.reply(req_id, error={"code": -32602, "message": "params must be an object"})
+            return
         if not isinstance(method, str) or not method:
             if req_id is not None:
                 self.reply(req_id, error={"code": -32600, "message": "invalid request"})

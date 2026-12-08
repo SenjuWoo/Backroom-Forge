@@ -320,6 +320,169 @@ check("vision fallback spawn mirrors HVF image-token bounds", "--image-min-token
 check("external backend detection", backroom.is_local_managed("http://127.0.0.1:8081/v1") and not backroom.is_local_managed("http://127.0.0.1:5000/v1"))
 
 
+# --- second-opinion findings (Backroom review of the 0.2.0 code) --------------
+_yq = 'model: x\nmcp_servers:\n  "backroom" :\n    command: old.exe\n    args: [old.py, mcp]\n  other:\n    command: o\n'
+_yo, _yd = backroom.yaml_add_mcp(_yq, "C:/Python/python.exe", "Z:/b.py")
+check("yaml: quoted/spaced 'backroom' key is upserted, never duplicated",
+      _yd and _yo.count("backroom") == 1 and "old.exe" not in _yo and "other:" in _yo)
+_ts = backroom.registration_state("toml", '[mcp_servers.backroom]\ncommand = "C:\\\\Py\\\\python.exe"\n'
+                                  'args = ["Z:\\\\b.py", "mcp"]\ntool_timeout_sec = 900\n')
+check("toml state: escaped Windows paths decoded",
+      (backroom.tomllib is None) or (_ts["command"] == "C:\\Py\\python.exe" and _ts["script"] == "Z:\\b.py"
+                                     and _ts["timeout"] == 900.0))
+
+# --- more MCP clients: Gemini CLI (timeout ms), VS Code (servers/type), Claude Desktop ---
+_g, _gd = backroom.json_add_mcp('{"mcpServers": {"rea": {"command": "r"}}, "theme": "x"}',
+                                sys.executable, "Z:/b.py", "json-gemini")
+_gj = json.loads(_g)
+check("gemini: entry with 900000 ms timeout, siblings kept",
+      _gd and _gj["mcpServers"]["backroom"]["timeout"] == 900000 and "rea" in _gj["mcpServers"] and _gj["theme"] == "x")
+check("gemini: verdict registered with long timeout",
+      backroom.registration_verdict("json-gemini", _g, "Z:/b.py").startswith("registered")
+      and "no long tool timeout" not in backroom.registration_verdict("json-gemini", _g, "Z:/b.py"))
+check("gemini: missing timeout -> asks for configure",
+      "no long tool timeout" in backroom.registration_verdict(
+          "json-gemini", json.dumps({"mcpServers": {"backroom": {"command": sys.executable, "args": ["Z:/b.py", "mcp"]}}}), "Z:/b.py"))
+_v, _vd = backroom.json_add_mcp('{"servers": {"rea": {"type": "stdio", "command": "r"}}}',
+                                "C:/Python/python.exe", "Z:/b.py", "json-vscode")
+_vj = json.loads(_v)
+check("vscode: under 'servers' with type stdio", _vd and _vj["servers"]["backroom"]["type"] == "stdio"
+      and "mcpServers" not in _vj and "rea" in _vj["servers"])
+check("vscode: idempotent", backroom.json_add_mcp(_v, "C:/Python/python.exe", "Z:/b.py", "json-vscode")[1] is False)
+check("vscode: remove keeps siblings", "backroom" not in json.loads(backroom.json_remove_mcp(_v, "json-vscode")[0])["servers"])
+try:
+    backroom.json_add_mcp('{"mcpServers": []}', "p", "s")
+    check("json: non-object servers key is an error, not a clobber", False)
+except ValueError:
+    check("json: non-object servers key is an error, not a clobber", True)
+_apps = {t["app"] for t in backroom.app_targets()}
+check("targets: Gemini CLI / VS Code / Claude Desktop known (present ones listed)",
+      all(a in {"Hermes", "Claude Code", "Claude Desktop", "Kimi", "Gemini CLI", "VS Code", "Codex", "Grok"} for a in _apps))
+
+# --- verifier findings on 0.2.0 (each reproduced before the fix) ---------------
+import codecs as _codecs
+try:
+    import tomllib as _tl
+except ImportError:
+    _tl = None
+_tm = '[mcp_servers.backroom]\ncommand = "old"\nargs = [\n  "Z:/old/backroom.py",\n  "mcp",\n]\nenabled = true\n\n[other]\nx = 1\n'
+_to = safe(lambda: backroom.toml_add_mcp(_tm, "C:/Python/python.exe", "Z:/b.py")[0])
+check("V1 toml: multi-line managed array dropped whole, unmanaged keys kept",
+      bool(_to) and "Z:/old" not in _to and "enabled = true" in _to and "[other]" in _to
+      and (_tl is None or _tl.loads(_to)["mcp_servers"]["backroom"]["args"] == ["Z:/b.py", "mcp"]))
+try:
+    import yaml as _yl
+except ImportError:
+    _yl = None
+_yi = ("mcp_servers:\n  backroom:\n    args:\n    - Z:/old/backroom.py\n    - mcp\n    command: old\n"
+       "    enabled: true\n    env:\n      K: V\n")
+_yo2 = safe(lambda: backroom.yaml_add_mcp(_yi, "C:/Python/python.exe", "Z:/b.py")[0])
+check("V2 yaml: indentless sequence of a managed key dropped whole",
+      bool(_yo2) and "Z:/old" not in _yo2 and "enabled: true" in _yo2 and "K: V" in _yo2
+      and (_yl is None or _yl.safe_load(_yo2)["mcp_servers"]["backroom"]["env"] == {"K": "V"}))
+_y4 = "mcp_servers:\n    backroom:\n      command: x\n      env:\n        timeout: 5\n"
+_yo4 = safe(lambda: backroom.yaml_add_mcp(_y4, "C:/Python/python.exe", "Z:/b.py")[0])
+check("V2 yaml: entry with its own inner indent stays valid; nested 'timeout' kept",
+      bool(_yo4) and "timeout: 5" in _yo4
+      and (_yl is None or _yl.safe_load(_yo4)["mcp_servers"]["backroom"]["env"] == {"timeout": 5}))
+try:
+    backroom.yaml_add_mcp("mcp_servers:\n  backroom: {command: x}\n", "p", "s")
+    check("V6 yaml: flow-style backroom entry refused (never a duplicate key)", False)
+except ValueError:
+    check("V6 yaml: flow-style backroom entry refused (never a duplicate key)", True)
+_BOM = _codecs.BOM_UTF8.decode("utf-8")
+_yb = safe(lambda: backroom.yaml_add_mcp(_BOM + "mcp_servers:\n  o:\n    command: z\n", "C:/P/python.exe", "Z:/b.py")[0])
+check("V6 yaml: BOM file -> one mcp_servers key, BOM kept",
+      bool(_yb) and _yb.startswith(_BOM) and _yb.count("mcp_servers") == 1 and "backroom:" in _yb)
+check("V6 json: BOM file parsed", safe(lambda: backroom.json_add_mcp(_BOM + "{}", "p", "s")[1]) is True)
+check("V6 json: mcpServers null -> entry added",
+      safe(lambda: "backroom" in json.loads(backroom.json_add_mcp('{"mcpServers": null}', "p", "s")[0])["mcpServers"]))
+_CRLF = "\r\n"
+_cy = Path(_tf.mkdtemp()) / "config.yaml"
+_cy.write_bytes(_codecs.BOM_UTF8 + _CRLF.join(["model: x", "mcp_servers:", "  o:", "    command: z", ""]).encode("utf-8"))
+_ok = safe(lambda: backroom._edit_config({"path": _cy, "kind": "yaml", "app": "t"}, True)[0])
+_raw = _cy.read_bytes()
+check("V5 configure keeps CRLF and BOM", _ok and _raw.startswith(_codecs.BOM_UTF8)
+      and ("backroom:" + _CRLF).encode() in _raw and _raw.count(b"\n") == _raw.count(_CRLF.encode()))
+_jc = safe(lambda: backroom.json_add_mcp(_CRLF.join(["{", '  "mcpServers": {}', "}", ""]), "p", "s")[0])
+check("json: CRLF file stays CRLF", bool(_jc) and _jc.count("\n") == _jc.count(_CRLF) and "backroom" in _jc)
+_tq = '[mcp_servers.backroom]\ncommand = "old"\nnote = """a \\""" b\ncommand = "x"\n"""\nenabled = true\n'
+_tqo = safe(lambda: backroom.toml_add_mcp(_tq, "C:/Python/python.exe", "Z:/b.py")[0])
+check("toml: escaped triple quote inside an unmanaged multi-line string kept whole",
+      bool(_tqo) and 'command = "x"' in _tqo and "enabled = true" in _tqo
+      and (_tl is None or "command = \"x\"" in _tl.loads(_tqo)["mcp_servers"]["backroom"]["note"]))
+_tr = backroom.toml_remove_mcp('[mcp_servers.backroom]\ncommand = "c"\n[[mcp_servers.backroom.tools]]\nname = "t"\n[other]\nx = 1\n')[0]
+check("toml remove: array-of-tables under backroom removed too", "tools" not in _tr and "[other]" in _tr)
+for _bad in ({"choices": []}, {"choices": [None]}, {"error": "x"}, []):
+    try:
+        backroom._first_content(_bad, "u")
+        check(f"malformed chat body {_bad!r} -> RuntimeError", False)
+    except RuntimeError:
+        check(f"malformed chat body {_bad!r} -> RuntimeError", True)
+check("V4 VERSION file matches the code", (ROOT / "VERSION").read_text(encoding="utf-8").strip() == backroom.VERSION)
+check("clamp: inf/nan max_tokens -> default", backroom._clamp_tokens(float("inf"), 16384) == 1200
+      and backroom._clamp_tokens(float("nan"), 16384) == 1200)
+import contextlib as _cl, io as _io2
+_orig_consult = backroom.consult
+def _noisy_consult(*a, **k):
+    backroom.log("starting text server on x...")
+    return {"text": "t", "mode": "plan", "model": "m", "source_file": "", "server_note": "started text server",
+            "preset": "", "preset_enabled": False, "preset_logit_bias_tokens": 0, "preset_bias_dropped": [],
+            "seconds": 0.1, "refused": False}
+backroom.consult = _noisy_consult
+_out, _err = _io2.StringIO(), _io2.StringIO()
+with _cl.redirect_stdout(_out), _cl.redirect_stderr(_err):
+    _rc = backroom.main(["ask", "--json", "brief"])
+backroom.consult = _orig_consult
+check("V3 ask --json: stdout is pure JSON, diagnostics on stderr",
+      _rc == 0 and safe(lambda: json.loads(_out.getvalue())["text"] == "t") and "starting text server" in _err.getvalue())
+_mb = _io2.BytesIO()
+_ms = backroom._McpServer(_io2.BytesIO(), _mb)
+_ms.handle({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": ["x"]})
+check("mcp: non-object params -> -32602 reply", b'"id": 7' in _mb.getvalue() and b"-32602" in _mb.getvalue())
+
+# --- loopback calls ignore HTTP(S)_PROXY (seen live: proxied machine could not see its servers) ---
+import http.server as _hs
+class _OkHandler(_hs.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b'{"data": [{"id": "stub"}]}'
+        self.send_response(200); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a):
+        pass
+_hsrv = _hs.HTTPServer(("127.0.0.1", 0), _OkHandler)
+threading.Thread(target=_hsrv.serve_forever, daemon=True).start()
+_saved_env = {k: os.environ.get(k) for k in ("HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy")}
+os.environ.update(HTTP_PROXY="http://127.0.0.1:9", http_proxy="http://127.0.0.1:9")
+for _k in ("NO_PROXY", "no_proxy"):
+    os.environ.pop(_k, None)
+check("proxy env: loopback request goes direct",
+      safe(lambda: backroom.http_json("GET", f"http://127.0.0.1:{_hsrv.server_port}/v1/models", timeout=5)["data"][0]["id"] == "stub"))
+for _k, _v in _saved_env.items():
+    if _v is None:
+        os.environ.pop(_k, None)
+    else:
+        os.environ[_k] = _v
+_hsrv.shutdown()
+
+# --- progress heartbeat during a silent call (seen live: 212 s weight reload) ----
+import io as _io, time as _time
+_buf = _io.BytesIO()
+_srv = backroom._McpServer(_io.BytesIO(), _buf)
+_srv.HEARTBEAT_SEC = 1
+_cb, _stop = _srv._progress_cb("tok")
+_cb("waking the text brain")
+_time.sleep(3.3)
+_stop()
+_n_at_stop = _buf.getvalue().count(b"notifications/progress")
+_time.sleep(1.5)
+_msgs = [json.loads(x) for x in _buf.getvalue().splitlines() if x.strip()]
+_prog = [m["params"]["progress"] for m in _msgs]
+check("heartbeat: silent call keeps sending progress", len(_prog) >= 3 and "waking" in _msgs[-1]["params"]["message"])
+check("heartbeat: strictly increasing", _prog == sorted(set(_prog)))
+check("heartbeat: nothing after stop", len(_msgs) == _n_at_stop)
+check("heartbeat: no token -> no callback", backroom._McpServer(_io.BytesIO(), _io.BytesIO())._progress_cb(None)[0] is None)
+
 # --- server lost mid-request (seen live: another client killed the server) ----
 import http.client as _hc, urllib.error as _ue
 check("lost: connection reset", backroom.server_lost(ConnectionResetError()))
@@ -327,7 +490,8 @@ check("lost: remote disconnected", backroom.server_lost(_hc.RemoteDisconnected()
 check("lost: URLError(refused)", backroom.server_lost(_ue.URLError(ConnectionRefusedError())))
 check("not lost: HTTP 500", not backroom.server_lost(_ue.HTTPError("u", 500, "x", {}, None)))
 check("not lost: timeout of a live server", not backroom.server_lost(TimeoutError()))
-_orig = (backroom.chat, backroom.ensure_text, backroom.resolve_logit_bias)
+_orig = (backroom.chat, backroom.ensure_text, backroom.resolve_logit_bias, backroom.server_sleeping)
+backroom.server_sleeping = lambda *a, **k: False  # hermetic: never probe a real server
 _calls = {"chat": 0, "ensure": 0}
 def _flaky_chat(*a, **k):
     _calls["chat"] += 1
@@ -354,7 +518,7 @@ try:
     check("lost: second loss surfaces", False)
 except ConnectionResetError:
     check("lost: second loss surfaces", True)
-backroom.chat, backroom.ensure_text, backroom.resolve_logit_bias = _orig
+backroom.chat, backroom.ensure_text, backroom.resolve_logit_bias, backroom.server_sleeping = _orig
 
 # --- MCP handshake against a stub backend -----------------------------------
 CAPTURED: list[dict] = []
