@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.2 — 2026-12-08
+
+Changed:
+
+- **Backroom is an explicit-content specialist, not a general advisor.**
+  The MCP server instructions, the `backroom_consult` title and
+  description, the routing skill and the preset preamble now say so: a
+  narrow expert in explicit sex, erotic roleplay, kink and dark, violent or
+  taboo fiction, consulted twice per piece (depth before drafting,
+  `critique` on the draft afterwards). AIs are told never to ask it about
+  code, tools, architecture, security or facts; that judgment stays with
+  the frontier model. The model, the preset's content rules, sampling and
+  logit bias are unchanged; the preset file is renamed
+  `presets/backroom-specialist.json` (a `BACKROOM_PRESET` that still
+  points at the old `backroom-advisor.json` name falls back to it), and the
+  served model alias is now `backroom-specialist`.
+- The `plan` and `advice` mode prompts call the model a specialist;
+  `advice` answers questions about in-scope material.
+- README hero, social preview and flow diagram rebuilt with the specialist
+  wording, the critique mode and the current client list (Gemini CLI and
+  VS Code added).
+
 ## 0.2.1 — 2026-12-08
 
 Fixed:

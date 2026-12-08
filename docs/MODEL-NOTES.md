@@ -1,9 +1,10 @@
 # Model notes — why Heretic Qwen3-14B, and what else was considered
 
 Researched 2026-12-08 on the maintainer rig (RTX 4080 SUPER, 16 GB). The job:
-an **advisor brain** — frontier models consult it for sensitive planning and
-drafting judgment, so capability preservation matters as much as refusal
-removal. A model that never declines but got dumber is a bad advisor.
+an **explicit-content specialist** — frontier models consult it for depth on
+explicit, dark and erotic material and for a critique of their own drafts, so
+capability preservation matters as much as refusal removal. A model that never
+declines but got dumber writes and critiques worse.
 
 ## The contenders
 
@@ -19,7 +20,7 @@ removal. A model that never declines but got dumber is a bad advisor.
 Method context: Heretic (p-e-w) co-optimizes decline count **and** KL
 divergence from base with Optuna/TPE over per-layer ablation profiles on
 `attn.o_proj` + `mlp.down_proj` — it reports up to ~66% lower KL than the best
-manual method at matched decline rates. That is exactly the trade an advisor
+manual method at matched decline rates. That is exactly the trade a specialist
 brain needs.
 
 ## Live verification on target-class prompts

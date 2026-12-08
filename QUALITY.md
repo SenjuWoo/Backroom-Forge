@@ -9,12 +9,12 @@ Commit: 13ae573a6aa
 Date: 2026-12-08
 Assessor: builder session (Claude Opus) with an independent read-only verifier pass (Sonnet) and a second opinion from the local Backroom model — not an outside user
 Verdict: usable-with-gaps
-Bar: Hermes-Vision-Forge (sibling forge, same house standard) for install/robustness/presentation; frontier models themselves for raw advisor quality
+Bar: Hermes-Vision-Forge (sibling forge, same house standard) for install/robustness/presentation; frontier models themselves for raw writing quality
 
 | Dimension | Score | Evidence |
 |---|---|---|
 | Works as asked (every requested feature, end to end) | 4 | run: `ask --json` live (7 single-token biases, multi-token `OpenAI` skipped), `test --quick` 3/3 on the maintainer rig and 3/3 in an offline-extracted bundle, two real MCP clients racing (consult + describe_image: the swap waited for the consult's lease, both answers intact), idle sleep (12984 -> 2833 MiB, request wakes it), 0.2.1 live: `status`/`doctor` report the asleep brain without waking it (VRAM stayed 3.8 GB), and a consult on an asleep text brain next to a resident vision server stopped vision first, then reloaded (only 8081 left, answer intact, 308 s from the HDD), live `critique` consult on a faded draft listed the skip-ahead and the softened ending as QUOTE | MISSING | FIX and returned SOFTENED (first prompt wrongly said FULL-DEPTH; fixed and rerun), in-memory upsert of all 16 real app configs parses and verifies "registered". Gap: client-side pickup inside Gemini CLI / VS Code / Grok / Kimi not launched |
-| Output quality (look, feel, sound, craft against the bar) | 3 | run: advisor answers are usable plans/drafts (planning 3648-3898 chars) but 14B-class — below frontier quality by design; preset and prompts unchanged from 0.1.3 (verifier byte-compared). Bar for raw quality is the frontier model itself, not reachable locally |
+| Output quality (look, feel, sound, craft against the bar) | 3 | run: specialist answers are usable plans/drafts (planning 3648-3898 chars) but 14B-class — below frontier quality by design; preset and prompts unchanged from 0.1.3 (verifier byte-compared). Bar for raw quality is the frontier model itself, not reachable locally |
 | Robustness (errors, edge cases, bad input, other mods/apps) | 4 | run: live faults reproduced and fixed — a server killed mid-request by another client (now one restart + retry), loopback calls routed through HTTP_PROXY (now direct), mmap cold loads from the HDD outrunning the wait (now plain reads, 125-254 s), raw tracebacks in the CLI; verifier found 6 config-edit/packaging defects (multi-line TOML, indentless YAML, CRLF/BOM, stdout pollution, VERSION) — all fixed with regression tests. Gap: Hermes-Vision-Forge still evicts the text brain without honouring Backroom's leases (lesson filed to its owner); 0.1.3 processes keep their old behaviour until their apps restart |
 | Code and data health (structure, no dead or copied leftovers) | 4 | run: 147 offline checks (MCP handshake against a stub, config round-trips on odd inputs, leases, heartbeat ordering, proxy bypass, server-lost retry), CI on Python 3.10 + 3.14. Gap: one 3k-line module; GPU lifecycle covered by live runs, not automated GPU tests |
 | Install, docs and packaging (a stranger can use it) | 4 | run: offline install from the bundle with every proxy pointed at a dead port (pinned SHA-256 verified offline, bundled runtime reused, smoke 3/3), README/CHANGELOG/SECURITY/MODEL-NOTES updated (env table, timeouts, new clients, troubleshooting) and scanned for machine paths. Gap: presentation images still show the 0.1.x five-app layout; no outside clean-machine install |
@@ -26,7 +26,7 @@ comparing the result, not from reading the code. The verdict can be no better
 than the lowest score allows.
 
 ## Weakest points
-- Advisor quality is 14B-class; throughput collapses when another app (SwarmUI/ComfyUI here) holds VRAM — the preflight warns, it cannot reclaim the GPU.
+- Specialist quality is 14B-class; throughput collapses when another app (SwarmUI/ComfyUI here) holds VRAM — the preflight warns, it cannot reclaim the GPU.
 - Cold loads from a hard drive take minutes (and so does waking from idle sleep); an SSD makes them ~10 s.
 - Cross-forge GPU sharing is only as safe as the least careful forge: Hermes-Vision-Forge's swap ignores Backroom's leases until its owner folds in the lesson.
 

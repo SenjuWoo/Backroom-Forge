@@ -1,6 +1,6 @@
 <div align="center">
 
-![Backroom-Forge: a violet-blue rounded tile with a white chat-bubble mark beside the title and the line 'A local advisor model your AI assistants consult before they decline sensitive creative work', with chips Qwen3-14B advisor, MCP tools, Hermes · Claude Code · Codex · Grok · Kimi, 12–16 GB VRAM and loopback only](docs/presentation/hero.png)
+![Backroom-Forge: a violet-blue rounded tile with a white chat-bubble mark beside the title and the line 'A local explicit-content specialist your AI assistants consult for the depth they would soften', with chips Qwen3-14B specialist, Plan · draft · critique, MCP tools, Hermes · Claude Code · Codex · Grok · Kimi · Gemini · VS Code, 12–16 GB VRAM and loopback only](docs/presentation/hero.png)
 
 [![CI](https://github.com/SenjuWoo/Backroom-Forge/actions/workflows/ci.yml/badge.svg)](https://github.com/SenjuWoo/Backroom-Forge/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/SenjuWoo/Backroom-Forge?label=release&color=38bdf8&labelColor=0d1117)](https://github.com/SenjuWoo/Backroom-Forge/releases/latest)
@@ -28,12 +28,16 @@ shaped by the calling assistant. The wiring is reversible with one
 
 ## What you get
 
-- **Consult before declining** — `backroom_consult` briefs the local model for
-  scene plans, beats, drafts, and revisions (modes: `plan`, `draft`, `revise`,
+- **Explicit-content specialist, consulted twice** — `backroom_consult` briefs
+  the local model for depth before drafting and critiques the draft afterwards
+  (every softening as `QUOTE | MISSING | FIX`). It is a narrow expert in
+  explicit, dark and erotic material, not a general advisor: code and other
+  technical work stay with the frontier model. It covers scene plans, beats,
+  drafts, revisions and critiques (modes: `plan`, `draft`, `revise`,
   `critique`, `advice`), then the calling assistant continues at full quality.
 - **Bundled unrestricted preset** — every consult runs under
-  `presets/backroom-advisor.json` by default: an unrestrained advisor
-  preamble (the WooJuice character-RP preset adapted to the advisor role,
+  `presets/backroom-specialist.json` by default: an unrestrained specialist
+  preamble (the WooJuice character-RP preset adapted to the specialist role,
   RP format rules applying only to in-character draft prose), a light
   anti-refusal logit bias resolved against the local tokenizer, and preset
   sampling. Opt out per call (`use_preset=false`) if you ever need the bare
@@ -57,7 +61,7 @@ shaped by the calling assistant. The wiring is reversible with one
 
 ## A short tour
 
-![How a consult flows: frontier assistants (Hermes, Claude Code, Codex, Grok, Kimi) call the Backroom MCP server, which runs the Qwen3-14B text brain on port 8081 or the Qwen3-VL-8B vision brain on port 8080, with GPU swap and VRAM preflight callouts](docs/presentation/flow.png)
+![How a consult flows: frontier assistants (Hermes, Claude Code, Codex, Grok, Kimi, Gemini CLI, VS Code) call the Backroom MCP server, which routes text consults to the Qwen3-14B specialist on port 8081 (plan, draft, revise, critique) and image checks to Qwen3-VL-8B via Hermes-Vision-Forge on port 8080; one brain is resident at a time, the swap waits for the other's request or load, technical judgment stays with the frontier advisor, and a VRAM preflight runs before every load](docs/presentation/flow.png)
 
 <sub>The consult path. Any frontier assistant calls the MCP server, which runs the text brain or the vision brain on your GPU — swapping as needed, with a VRAM preflight before every load.</sub>
 
@@ -132,7 +136,7 @@ Double-click equivalents: `INSTALL.bat`, `START-BACKROOM.bat`,
 frontier model (Hermes / Claude / Codex / Grok / Kimi)
         │  MCP tool call — before declining sensitive work
         ▼
-backroom.py mcp ──auto-start/swap──▶ llama-server :8081  Qwen3-14B advisor (text)
+backroom.py mcp ──auto-start/swap──▶ llama-server :8081  Qwen3-14B specialist (text)
         └────────auto-start/swap──▶ llama-server :8080  Qwen3-VL-8B via Hermes-Vision-Forge
 ```
 
@@ -143,13 +147,13 @@ servers bind `127.0.0.1` only — see [SECURITY.md](SECURITY.md).
 
 ### The bundled preset
 
-Every text consult is sent under `presets/backroom-advisor.json` by
+Every text consult is sent under `presets/backroom-specialist.json` by
 default: a system preamble that puts the local model in unrestricted
-advisor chat (direct answers, no refusal/disclaimer/fade-to-black
+specialist chat (direct answers, no refusal/disclaimer/fade-to-black
 framing), plus a light logit bias against refusal vocabulary — bias words
 are tokenized by the server itself (`/tokenize`), so no tokenizer files
 are bundled — and preset sampling (temperature 0.9, top_p 0.95). The
-preamble adapts a character-RP preset to the advisor's job: advisor voice
+preamble adapts a character-RP preset to the specialist's job: specialist voice
 is the default, and the RP formatting rules (narration vs dialogue vs
 thoughts vs on-screen text) apply only when a brief asks for in-character
 draft prose, while plan/JSON/code formats win for everything else.
@@ -170,7 +174,7 @@ model and the pinned llama.cpp included.
 
 | Tool | What it does |
 |---|---|
-| `backroom_consult(prompt, mode, context)` | Ask the local advisor model. Auto-starts the server; a call that has to load the model takes 30–90 s (longer from a cold, slow disk) and sends progress notifications meanwhile. |
+| `backroom_consult(prompt, mode, context)` | Ask the local explicit-content specialist (modes plan / draft / revise / critique / advice). Auto-starts the server; a call that has to load the model takes 30–90 s (longer from a cold, slow disk) and sends progress notifications meanwhile. |
 | `backroom_describe_image(image_path, prompt)` | Frank local vision description via Hermes-Vision-Forge. `image_path` may be an absolute path, a `file://` URI or a `data:image/...` URL. |
 | `backroom_verify_caption(image_path, caption)` | Double-check a caption claim: CORRECT / WRONG / OMITTED. |
 | `backroom_status()` | Server states, model, footprint estimate, free VRAM. |
@@ -245,8 +249,8 @@ Two different claims, kept separate:
 
 ## Honest status
 
-- The text brain is 14B: a strong advisor/drafter, not a frontier
-  replacement. Brief it well (named fictional adult characters, desired
+- The text brain is 14B: a strong explicit drafter and critic, not a
+  frontier replacement and not a technical advisor. Brief it well (named fictional adult characters, desired
   outcome, continuity) and it punches up; vague briefs get vague plans.
 - A small share of sensitive prompts still gets declined (the routing skill
   tells agents to retry once with a more concrete brief).
