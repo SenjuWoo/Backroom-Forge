@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.2 — 2026-12-08
+
+README presentation aligned with the sibling forges; no functional changes:
+
+- Centered hero block (mark, flat badges, anchor nav) in the house style.
+- Image-first flow: smoke screenshot under “What you get”, then a short
+  tour (architecture flow + status screenshot) with captioned proof shots.
+- Numbered install steps with a requirements table, commands as a table,
+  tools/VRAM behaviour folded into “How it works”, verification split into
+  CI-verified vs rig-verified claims, plus troubleshooting and a files list.
+
 ## 0.1.1 — 2026-12-08
 
 Presentation rebuild; no functional changes:

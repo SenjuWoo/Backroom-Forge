@@ -4,8 +4,8 @@ How good the current version really is, scored from evidence. "Done" means the
 tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
-Version: 0.1.1
-Commit: e7a5b328ab8
+Version: 0.1.2
+Commit: a8bc842b208
 Date: 2026-12-08
 Assessor: Hermes Agent (tinsel-alpha), builder-run verification on the maintainer rig — not an independent assessor
 Verdict: usable-with-gaps
@@ -17,7 +17,7 @@ Bar: Hermes-Vision-Forge (sibling forge, same house standard) for install/presen
 | Output quality (look, feel, sound, craft against the bar) | 3 | seen: presentation cards inspected pixel-wise and fixed (chip overflow, line wrap); run: advisor answers are usable plans/drafts but 14B-class — below frontier quality by design. Bar for raw quality is the frontier model itself, not reachable locally |
 | Robustness (errors, edge cases, bad input, other mods/apps) | 4 | run: think-budget empty-answer bug found+fixed (enable_thinking off + retry); orphaned double-bound servers found+fixed (port-aware stop, adopt-on-start); VRAM preflight observed warning under contention from another GPU app. Gap: concurrent multi-client races only partly exercised |
 | Code and data health (structure, no dead or copied leftovers) | 4 | run: single stdlib-only module, pure helpers (quant picker, estimators, spawn-arg builders, config round-trips) unit-tested in CI — 33/33 offline checks pass; file: structure read during scrub. Gap: server-lifecycle code covered by live runs, not automated GPU tests |
-| Install, docs and packaging (a stranger can use it) | 5 | seen: rebuilt presentation (app-mark hero, architecture flow, terminal screenshots) inspected pixel-wise with defects fixed, design detector clean, presentation_check --kind tool PASS; run: INSTALL.bat end-to-end on rig incl. smoke test, dry-run verified headless, README quick start/requirements/rollback with no machine paths. Gap: no outside clean-machine install yet |
+| Install, docs and packaging (a stranger can use it) | 5 | seen: README rebuilt in the sibling-forge layout (centered hero/badges/nav, image-first tour, captioned screenshots) and re-inspected; presentation_check --kind tool PASS; run: INSTALL.bat end-to-end on rig incl. smoke test, dry-run verified headless, README quick start/requirements/rollback with no machine paths. Gap: no outside clean-machine install yet |
 | Evidence (what was really run or seen, not assumed) | 4 | run: units 33/33, live probe suite PASS, MCP handshake + live round-trips, status/preflight outputs captured into presentation cards; seen: hero/status/smoke images inspected. Gap: builder is the assessor; no independent second run |
 
 Scores: 1 broken, 2 works in part, 3 works with clear gaps, 4 good with small

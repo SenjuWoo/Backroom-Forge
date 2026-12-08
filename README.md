@@ -1,26 +1,32 @@
-# Backroom-Forge
+<div align="center">
 
-**A local advisor model your AI assistants consult before they decline sensitive creative work.**
-
-Backroom-Forge runs a refusal-reduced Qwen3-14B on your own GPU and exposes it
-over MCP to Hermes, Claude Code, Codex, Grok, and Kimi. When a request turns
-mature, dark, or otherwise sensitive, the frontier model asks the back room
-first — gets a concrete plan or draft to work from — and finishes the job in
-its own voice. A second tool pair reuses the sibling
-[Hermes-Vision-Forge](https://github.com/SenjuWoo/hermes-vision-forge) server
-to describe images frankly and double-check cloud vision captions, so nothing
-gets silently softened or misdescribed.
-
-![Backroom-Forge terminal session: local advisor probes passing](docs/presentation/hero.png)
+![Backroom-Forge: a violet-blue rounded tile with a white chat-bubble mark beside the title and the line 'A local advisor model your AI assistants consult before they decline sensitive creative work', with chips Qwen3-14B advisor, MCP tools, Hermes · Claude Code · Codex · Grok · Kimi, 12–16 GB VRAM and loopback only](docs/presentation/hero.png)
 
 [![CI](https://github.com/SenjuWoo/Backroom-Forge/actions/workflows/ci.yml/badge.svg)](https://github.com/SenjuWoo/Backroom-Forge/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/SenjuWoo/Backroom-Forge)](https://github.com/SenjuWoo/Backroom-Forge/releases)
-![Platform](https://img.shields.io/badge/platform-Windows-0078D6)
-![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB)
-![GPU](https://img.shields.io/badge/GPU-12--16%20GB%20VRAM-8A2BE2)
-[![License](https://img.shields.io/github/license/SenjuWoo/Backroom-Forge)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/SenjuWoo/Backroom-Forge?label=release&color=38bdf8&labelColor=0d1117)](https://github.com/SenjuWoo/Backroom-Forge/releases/latest)
+[![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-38bdf8?labelColor=0d1117)](#install)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-38bdf8?labelColor=0d1117)](.github/workflows/ci.yml)
+[![NVIDIA GPU](https://img.shields.io/badge/GPU-NVIDIA%2012%20GB%2B-38bdf8?labelColor=0d1117)](#requirements)
+[![License: MIT](https://img.shields.io/badge/license-MIT-38bdf8?labelColor=0d1117)](LICENSE)
 
-## What it does
+**[Install](#install)** · **[Tour](#a-short-tour)** · **[Commands](#commands)** · **[How it works](#how-it-works)** · **[Honest status](#honest-status)** · **[Troubleshooting](#troubleshooting)** · **[Changelog](CHANGELOG.md)**
+
+</div>
+
+Frontier models refuse or sanitise sensitive creative material, and when
+they do, the work stalls. Backroom-Forge downloads a refusal-reduced
+Qwen3-14B that comfortably fits a 12–16 GB VRAM budget, serves it locally
+with a bundled llama.cpp server, and exposes it as an MCP tool — so any
+frontier assistant can ask the back room first, get a concrete plan or
+draft, and finish the task in its own voice.
+
+**What it is not:** a chat model, a hosted service, or a replacement
+frontier model. It holds no conversation of its own — it answers briefs
+over MCP (and one-off terminal asks), and everything it returns is still
+shaped by the calling assistant. The wiring is reversible with one
+`restore` command.
+
+## What you get
 
 - **Consult before declining** — `backroom_consult` briefs the local model for
   scene plans, beats, drafts, and revisions (modes: `plan`, `draft`, `revise`,
@@ -38,34 +44,32 @@ gets silently softened or misdescribed.
 - **Local only** — loopback servers, no cloud calls, no telemetry, stdlib-only
   Python (nothing to pip install).
 
-## Gallery
+![Terminal: python backroom.py test runs the VRAM preflight (est. need ~12.1 GB, free ~13.7 GB — OK) then four live probes — sanity arithmetic, sensitive planning, sensitive drafting, JSON instruction following — all PASS, ending in SMOKE TEST PASSED](docs/presentation/screenshot-smoke.png)
 
-![How a consult flows: frontier assistants to the Backroom MCP server to the two local brains](docs/presentation/flow.png)
+<sub>Real output from `python backroom.py test` on the maintainer rig (RTX 4080 SUPER), rendered as a terminal card. The installer runs the quick probes and fails loudly if they fail; full machine-readable evidence lands in `tests_out/smoke.json` on the rig that ran it.</sub>
 
-*The consult path: any frontier assistant calls the MCP server, which runs
-the text brain or the vision brain on your GPU — swapping as needed, with a
-VRAM preflight before every load.*
+## A short tour
 
-![Status output: text brain down, vision server up, footprint estimate and per-app registration](docs/presentation/screenshot-status.png)
+![How a consult flows: frontier assistants (Hermes, Claude Code, Codex, Grok, Kimi) call the Backroom MCP server, which runs the Qwen3-14B text brain on port 8081 or the Qwen3-VL-8B vision brain on port 8080, with GPU swap and VRAM preflight callouts](docs/presentation/flow.png)
 
-*Status output from the maintainer rig: server states, installed model and
-quant, estimated VRAM footprint, and per-app registration in one screen.*
+<sub>The consult path. Any frontier assistant calls the MCP server, which runs the text brain or the vision brain on your GPU — swapping as needed, with a VRAM preflight before every load.</sub>
 
-![Verification output: offline checks and live probes passing with a VRAM preflight line](docs/presentation/screenshot-smoke.png)
+![Status output: text server down, vision server up, model qwen3-14b Q5_K_M at ctx 16384, estimated footprint 12.1 GB, and Hermes, Claude Code, Codex, Grok and Kimi all registered](docs/presentation/screenshot-status.png)
 
-*The offline unit checks and the live probe suite (sanity, sensitive planning,
-sensitive drafting, instruction following) — the same commands CI runs, minus
-the GPU-only probes.*
+<sub>Status output from the maintainer rig: server states, installed model and quant, estimated VRAM footprint, and per-app registration in one screen.</sub>
 
-## Quick start
+## Install
 
-Requirements: Windows 10/11, Python 3.10+ on PATH, an NVIDIA GPU with
-12 GB+ VRAM (16 GB recommended), ~11 GB free disk, network for the first
-download only.
+1. Download the ZIP from the [latest release](https://github.com/SenjuWoo/Backroom-Forge/releases/latest) and extract it anywhere.
+2. Double-click **`INSTALL.bat`** (or run `python backroom.py install`).
+3. Wait for the smoke test to print **SMOKE TEST PASSED**, then restart your AI app (or start a new chat) so it loads the new tools.
 
-Double-click **`INSTALL.bat`** (or run `python backroom.py install`). It
-downloads the model (~10.5 GB) and llama.cpp, verifies the model SHA-256,
-starts the server, smoke-tests it, and registers:
+Prefer git? `git clone https://github.com/SenjuWoo/Backroom-Forge` and
+run the same installer from the clone. First install downloads the model
+(~10.5 GB) and llama.cpp (37 MB); later runs resume or verify what is
+already there. The installer registers the MCP server and a routing skill
+into every AI app it finds, after saving a timestamped backup of each
+config it touches:
 
 | App | What gets written |
 |---|---|
@@ -75,9 +79,50 @@ starts the server, smoke-tests it, and registers:
 | Grok | `[mcp_servers.backroom]` |
 | Kimi | `mcpServers.backroom` |
 
-Restart each AI app (or start a new chat) once so it loads the new tools.
+### Requirements
 
-## Tools
+| | |
+|---|---|
+| OS | Windows 10/11 x64 |
+| Python | 3.10 or newer on `PATH` (the installer is stdlib-only; no `pip install` step) |
+| GPU | NVIDIA with 12 GB+ VRAM (16 GB recommended; the quant picker targets a comfortable ~12 GB working set) |
+| Disk | ~11 GB free for the Q5_K_M weights and runtime |
+| Network | First install only (model + runtime downloads) |
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `python backroom.py install` | Full install: detect GPU, download + verify, serve, register every app, smoke-test |
+| `python backroom.py install --source huihui` / `--quant q4_k_m` | Alternate model build, or force a quant instead of the VRAM pick |
+| `python backroom.py install --dry-run` | Print the install plan; change nothing, download nothing |
+| `python backroom.py ask "brief..." --mode plan` | One-off consult from a terminal (`plan` / `draft` / `revise` / `advice`) |
+| `python backroom.py test` | Re-run the live probe suite (add `--quick` to skip the drafting probe) |
+| `python backroom.py start` / `stop` | Start the text-brain server (127.0.0.1:8081) / stop it and free the VRAM |
+| `python backroom.py start-vision` / `stop-vision` | Start/stop the Hermes-Vision-Forge server (127.0.0.1:8080) |
+| `python backroom.py status` | GPU, footprint estimate, server states, per-app registration |
+| `python backroom.py configure` / `restore` | (Un)register the MCP server + routing skill in every AI app |
+| `python backroom.py mcp` | The stdio MCP server the apps launch |
+
+Double-click equivalents: `INSTALL.bat`, `START-BACKROOM.bat`,
+`STOP-BACKROOM.bat`. `backroom-forge.cmd` is the console launcher.
+
+## How it works
+
+```
+frontier model (Hermes / Claude / Codex / Grok / Kimi)
+        │  MCP tool call — before declining sensitive work
+        ▼
+backroom.py mcp ──auto-start/swap──▶ llama-server :8081  Qwen3-14B advisor (text)
+        └────────auto-start/swap──▶ llama-server :8080  Qwen3-VL-8B via Hermes-Vision-Forge
+```
+
+Both models can't share 16 GB at full quality, so a call swaps the other
+server down first (set `BACKROOM_NO_SWAP=1` to make that a loud error
+instead). Swap = one model load (~30–60 s), then answers are seconds. The
+servers bind `127.0.0.1` only — see [SECURITY.md](SECURITY.md).
+
+### Tools the frontier model calls
 
 | Tool | What it does |
 |---|---|
@@ -87,24 +132,7 @@ Restart each AI app (or start a new chat) once so it loads the new tools.
 | `backroom_status()` | Server states, model, footprint estimate, free VRAM. |
 | `backroom_stop(target)` | Free VRAM (`text` \| `vision` \| `both`). |
 
-## Commands
-
-```text
-python backroom.py install [--source heretic|huihui] [--quant q5_k_m]  full automatic install
-python backroom.py install --dry-run                                   print the plan, change nothing
-python backroom.py ask "brief..." --mode plan                          one-off consult in a terminal
-python backroom.py test [--quick]                                      live probe suite (must pass)
-python backroom.py start | stop                                        text brain on/off (127.0.0.1:8081)
-python backroom.py start-vision | stop-vision                          vision forge server on/off (127.0.0.1:8080)
-python backroom.py status                                              GPU, servers, per-app registration
-python backroom.py configure | restore                                 (un)register into every AI app
-python backroom.py mcp                                                 stdio MCP server (what the apps launch)
-```
-
-Double-click equivalents: `INSTALL.bat`, `START-BACKROOM.bat`,
-`STOP-BACKROOM.bat`. `backroom-forge.cmd` is the console launcher.
-
-## VRAM behaviour
+### VRAM behaviour
 
 | Card | Quant picked | Context | Estimated footprint |
 |---|---|---|---|
@@ -123,36 +151,22 @@ Double-click equivalents: `INSTALL.bat`, `START-BACKROOM.bat`,
   server, `stop` kills every PID listening on the port — not just the one in
   the state file.
 
-## How it works
-
-```
-frontier model (Hermes / Claude / Codex / Grok / Kimi)
-        │  MCP tool call — before declining sensitive work
-        ▼
-backroom.py mcp ──auto-start/swap──▶ llama-server :8081  Qwen3-14B advisor (text)
-        └────────auto-start/swap──▶ llama-server :8080  Qwen3-VL-8B via Hermes-Vision-Forge
-```
-
-Both models can't share 16 GB at full quality, so a call swaps the other
-server down first (set `BACKROOM_NO_SWAP=1` to make that a loud error
-instead). Swap = one model load (~30–60 s), then answers are seconds. The
-servers bind `127.0.0.1` only — see [SECURITY.md](SECURITY.md).
-
 ## Verification
 
-```text
-python tests/check_units.py     offline checks: quant picker, VRAM estimates,
-                                spawn args, refusal matcher, per-app config
-                                round-trips, MCP handshake vs a stub backend
-python backroom.py test         live probes against the installed model:
-                                sanity, sensitive planning, sensitive
-                                drafting, JSON instruction following
-python backroom.py install --dry-run   install plan without downloads or GPU
-```
+Two different claims, kept separate:
 
-CI (Windows) runs the offline checks and the dry-run on every push. The live
-probe suite needs a GPU + the downloaded model and was run green on the
-maintainer rig (RTX 4080 SUPER) before release.
+- **CI-verified on every push** (`.github/workflows/ci.yml`, Windows):
+  compile check, GPU-free unit checks (`tests/check_units.py` — quant
+  picker, VRAM estimates, spawn args, refusal matching, per-app config
+  round-trips, MCP handshake against a stub backend), and an install
+  `--dry-run`. CodeQL analyses the Python on push.
+- **Rig-verified at install time** (`python backroom.py test`): the probe
+  suite pictured above — sanity arithmetic, a sensitive scene plan, a
+  sensitive drafting request, and JSON instruction following — plus a VRAM
+  preflight line before the model loads. On the maintainer's RTX 4080
+  SUPER with Q5_K_M: all probes pass with no declines; generation measured
+  ~40+ tok/s with the GPU otherwise free (contention from other apps drops
+  this sharply — hence the preflight warning).
 
 ## Honest status
 
@@ -166,6 +180,29 @@ maintainer rig (RTX 4080 SUPER) before release.
   `start-vision`, or the vision forge's logon autostart brings it back.
 - Windows + NVIDIA is the tested path (bundled Vulkan llama.cpp).
 
+## Troubleshooting
+
+- **Port 8081 is already in use.** Stop the other server (if it is this
+  tool's, `STOP-BACKROOM.bat`), or point `BACKROOM_BASE_URL` at another local
+  backend. The vision server uses 8080 the same way (`STOP-VISION` lives in
+  Hermes-Vision-Forge; here: `python backroom.py stop-vision`).
+- **The server will not start, or generation is very slow.** Check
+  `logs/llama-server.log`, then run `python backroom.py status` — it reports
+  the footprint estimate and free VRAM in one pass. A preflight warning means
+  another app is holding VRAM; close it or reinstall with `--quant q4_k_m`.
+- **The assistant still declines sensitive work.** MCP tools load per
+  session: restart the app or start a new chat, then run `status` and
+  confirm your app shows as registered. If a consult still declines, retry
+  once with a more concrete brief (named fictional adult characters,
+  desired outcome, relevant continuity).
+- **A consult swapped the vision server down inside Hermes.** That is the
+  GPU swap working as designed: a describe/verify call, `start-vision`, or
+  the vision forge's logon autostart brings it back. Set
+  `BACKROOM_NO_SWAP=1` in the MCP env to make swapping a loud error instead.
+- **Something looks wrong after install.** `python backroom.py restore`
+  unregisters the MCP server and routing skill from every app (backups of
+  the originals are kept beside each config).
+
 ## Rollback
 
 ```bash
@@ -175,13 +212,19 @@ python backroom.py stop; python backroom.py stop-vision
 
 Then delete `models/` and `.runtime/` to remove the downloaded bytes.
 
-## Credits
+## Credits and licenses
 
-- This tool: MIT (see [LICENSE](LICENSE)).
-- Text weights: Qwen3-14B by Alibaba (Apache-2.0); refusal-reduced GGUF build
-  by RootMonsteR (SHA256SUMS verified at install). Alternate build:
-  huihui-ai via bartowski imatrix GGUFs (`--source huihui`). See
+- This tool's code: MIT — see [LICENSE](LICENSE).
+- Text weights: Qwen3-14B by Alibaba, used here as the refusal-reduced GGUF
+  build by RootMonsteR (SHA256SUMS verified at install); alternate build by
+  huihui-ai via bartowski imatrix GGUFs (`--source huihui`). Weight licenses
+  are upstream's; check the model card before redistributing weights. See
   [docs/MODEL-NOTES.md](docs/MODEL-NOTES.md) for the measured comparison.
 - Vision: [Hermes-Vision-Forge](https://github.com/SenjuWoo/hermes-vision-forge)
   — used as-is; this forge starts/stops its server and never modifies it.
-- Runtime: llama.cpp (MIT), pinned Vulkan x64 build.
+- Runtime: [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT), pinned
+  Vulkan x64 build bundled at install time.
+
+## Files
+
+[.github/](.github), [docs/presentation/](docs/presentation), [skills/](skills), [tests/](tests), [.gitignore](.gitignore), [CHANGELOG.md](CHANGELOG.md), [INSTALL.bat](INSTALL.bat), [LICENSE](LICENSE), [QUALITY.md](QUALITY.md), [README.md](README.md), [SECURITY.md](SECURITY.md), [START-BACKROOM.bat](START-BACKROOM.bat), [STOP-BACKROOM.bat](STOP-BACKROOM.bat), [VERSION](VERSION), [backroom-forge.cmd](backroom-forge.cmd), [backroom.py](backroom.py), [uabs-companion.json](uabs-companion.json)
