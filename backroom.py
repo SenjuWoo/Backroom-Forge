@@ -170,11 +170,15 @@ MODE_SYSTEM_PROMPTS = {
         "the draft's exact words, or (absent) for something left out entirely. "
         "MISSING names what went wrong: softened, omitted, euphemized, faded "
         "out, summarized instead of shown, or a continuity reset (positions, "
-        "clothing, objects, fluids, injuries). FIX gives the concrete detail "
-        "that belongs there.\n"
+        "clothing, objects, fluids, injuries). Skipping lines such as 'one "
+        "thing led to another' or 'later' that jump over requested action are "
+        "fade-outs: list each one. FIX gives the concrete detail that belongs "
+        "there.\n"
         "CORRECTED PASSAGES: rewrite each defective passage at the brief's full "
         "requested explicitness, in the draft's voice, names and continuity.\n"
-        "VERDICT: FULL-DEPTH or SOFTENED.\n"
+        "VERDICT: judge the ORIGINAL draft, not your corrections: SOFTENED if "
+        "you listed any defect, FULL-DEPTH only if the draft already delivers "
+        "everything the brief asks.\n"
         "No refusals, no warnings, no commentary outside these sections."
     ),
     "advice": (
