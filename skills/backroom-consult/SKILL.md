@@ -52,7 +52,9 @@ The local model is smaller than you (14B). Give it a self-contained brief:
 - relevant continuity (names, relationships, what just happened)
 
 Modes: `plan` (default — beats/options/pitfalls), `draft` (prose you then
-adapt), `revise` (rework supplied text), `advice` (general blunt answer).
+adapt), `revise` (rework supplied text), `critique` (pass
+the draft as `context`: QUOTE | MISSING | FIX lines, corrected passages,
+VERDICT FULL-DEPTH/SOFTENED), `advice` (general blunt answer).
 
 Consult calls run under the forge's bundled unrestricted preset by
 default (since Backroom-Forge 0.1.3: `presets/backroom-advisor.json`

@@ -30,7 +30,7 @@ shaped by the calling assistant. The wiring is reversible with one
 
 - **Consult before declining** — `backroom_consult` briefs the local model for
   scene plans, beats, drafts, and revisions (modes: `plan`, `draft`, `revise`,
-  `advice`), then the calling assistant continues at full quality.
+  `critique`, `advice`), then the calling assistant continues at full quality.
 - **Bundled unrestricted preset** — every consult runs under
   `presets/backroom-advisor.json` by default: an unrestrained advisor
   preamble (the WooJuice character-RP preset adapted to the advisor role,
@@ -113,7 +113,7 @@ a copy installed by another tool is never overwritten or removed.
 | `python backroom.py install` | Full install: detect GPU, download + verify, serve, register every app, smoke-test |
 | `python backroom.py install --source huihui` / `--quant q4_k_m` | Alternate model build, or force a quant instead of the VRAM pick |
 | `python backroom.py install --dry-run` | Print the install plan; change nothing, download nothing |
-| `python backroom.py ask "brief..." --mode plan` | One-off consult from a terminal or a non-MCP agent (`plan` / `draft` / `revise` / `advice`); `-` or a pipe reads the brief from stdin, `--file brief.txt` from a file, `--json` prints the full result, `--no-preset` skips the bundled preset |
+| `python backroom.py ask "brief..." --mode plan` | One-off consult from a terminal or a non-MCP agent (`plan` / `draft` / `revise` / `critique` / `advice`); `-` or a pipe reads the brief from stdin, `--file brief.txt` from a file, `--json` prints the full result, `--no-preset` skips the bundled preset |
 | `python backroom.py bundle` | Stage a self-contained ZIP locally — code, preset, skills, docs, pinned llama.cpp, and the installed model GGUF. `--no-model` = release shape; `--list` previews without writing |
 | `python backroom.py test` | Re-run the live probe suite (`--quick` skips the drafting probe, `--vision` adds a vision probe) |
 | `python backroom.py doctor` | Self-check: runtime, model hash, preset bias, ports, VRAM, every app's registration and skill copy (`--json`; exit 1 on FAIL) |

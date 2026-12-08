@@ -481,6 +481,44 @@ except Exception as _e:
 for _n, _f in _sv.items():
     setattr(backroom, _n, _f)
 
+# --- loading servers (/health 503) are reported and never swapped down mid-load (lessons 0.2.1) ---
+import urllib.error as _ue
+_sv2 = {n: getattr(backroom, n) for n in ("http_json", "port_listening", "live_leases")}
+def _h503(method, url, *a, **k):
+    if url.endswith("/health"):
+        raise _ue.HTTPError(url, 503, "Loading model", None, None)
+    if url.endswith("/props"):
+        return {"is_sleeping": False}
+    raise AssertionError(f"unexpected probe {url}")
+try:
+    backroom.http_json = _h503
+    backroom.port_listening = lambda port: True
+    check("loading: /health 503 -> server_loading", backroom.server_loading(backroom.BASE_URL) is True)
+    check("loading: status reports 'loading' without /models", backroom.server_state() == "loading")
+    backroom.live_leases = lambda brain: []
+    _old_wait = os.environ.get("BACKROOM_SWAP_WAIT")
+    os.environ["BACKROOM_SWAP_WAIT"] = "0"
+    try:
+        backroom.wait_brain_idle("vision", backroom.VISION_BASE_URL)
+        check("loading: swap refuses to kill a loading server", False)
+    except RuntimeError as _e:
+        check("loading: swap refuses to kill a loading server", "loading" in str(_e))
+    finally:
+        if _old_wait is None:
+            os.environ.pop("BACKROOM_SWAP_WAIT", None)
+        else:
+            os.environ["BACKROOM_SWAP_WAIT"] = _old_wait
+finally:
+    for _n, _f in _sv2.items():
+        setattr(backroom, _n, _f)
+
+# --- critique mode (lesson 0.2.1): structured softening report ---
+check("critique mode: in prompts, MCP enum and CLI",
+      "critique" in backroom.MODE_SYSTEM_PROMPTS
+      and "QUOTE | MISSING | FIX" in backroom.MODE_SYSTEM_PROMPTS["critique"]
+      and "VERDICT" in backroom.MODE_SYSTEM_PROMPTS["critique"]
+      and "critique" in json.dumps(backroom.TOOLS))
+
 # --- loopback calls ignore HTTP(S)_PROXY (seen live: proxied machine could not see its servers) ---
 import http.server as _hs
 class _OkHandler(_hs.BaseHTTPRequestHandler):

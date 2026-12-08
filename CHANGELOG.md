@@ -18,6 +18,23 @@ Fixed:
 - The busy check before a swap no longer polls `/slots` on a sleeping
   server, which reloaded the text brain just before it was stopped for
   vision.
+- **A loading server is never swapped down mid-load.** A server still
+  loading its weights (`/health` 503, e.g. Hermes-Vision-Forge's own
+  launcher at work) now counts as busy; before, a text consult could kill a
+  vision load that had already spent minutes reading the disk.
+- `status` and `doctor` report `loading` for a listening server that is
+  still loading, instead of `down` (callers wait instead of starting a
+  second server).
+- `backroom-forge start` takes the same path as a consult: it wakes an
+  asleep brain and swaps a resident vision server out first.
+
+Added:
+
+- `critique` consult mode: pass the brief (with the requested
+  explicitness) and the draft as `context`; the answer lists each
+  softening, omission, fade-out or continuity reset as
+  `QUOTE | MISSING | FIX`, rewrites the affected passages, and ends with
+  `VERDICT: FULL-DEPTH` or `SOFTENED`.
 - Claude Desktop installed from the Microsoft Store is found (its config
   lives in the package's redirected AppData).
 - SECURITY.md lists every app config the installer may touch and the
