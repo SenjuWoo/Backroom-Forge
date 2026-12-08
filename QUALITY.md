@@ -5,7 +5,7 @@ tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
 Version: 0.1.1
-Commit: 8427fc71dea
+Commit: e7a5b328ab8
 Date: 2026-12-08
 Assessor: Hermes Agent (tinsel-alpha), builder-run verification on the maintainer rig — not an independent assessor
 Verdict: usable-with-gaps
