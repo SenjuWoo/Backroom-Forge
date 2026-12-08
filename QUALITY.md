@@ -5,7 +5,7 @@ tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
 Version: 0.2.0
-Commit: tag v0.2.0 (see git log)
+Commit: 8196c0bd23d
 Date: 2026-12-08
 Assessor: builder session (Claude Opus) with an independent read-only verifier pass (Sonnet) and a second opinion from the local Backroom model — not an outside user
 Verdict: usable-with-gaps
