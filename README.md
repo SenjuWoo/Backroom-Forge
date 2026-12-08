@@ -31,6 +31,13 @@ shaped by the calling assistant. The wiring is reversible with one
 - **Consult before declining** — `backroom_consult` briefs the local model for
   scene plans, beats, drafts, and revisions (modes: `plan`, `draft`, `revise`,
   `advice`), then the calling assistant continues at full quality.
+- **Bundled unrestricted preset** — every consult runs under
+  `presets/backroom-advisor.json` by default: an unrestrained advisor
+  preamble (the WooJuice character-RP preset adapted to the advisor role,
+  RP format rules applying only to in-character draft prose), a light
+  anti-refusal logit bias resolved against the local tokenizer, and preset
+  sampling. Opt out per call (`use_preset=false`) if you ever need the bare
+  mode prompts.
 - **Verify image claims** — `backroom_verify_caption` checks any caption
   against the image itself and returns CORRECT / WRONG / OMITTED, naming what
   was softened or dropped. `backroom_describe_image` gives frank local
@@ -96,7 +103,8 @@ config it touches:
 | `python backroom.py install` | Full install: detect GPU, download + verify, serve, register every app, smoke-test |
 | `python backroom.py install --source huihui` / `--quant q4_k_m` | Alternate model build, or force a quant instead of the VRAM pick |
 | `python backroom.py install --dry-run` | Print the install plan; change nothing, download nothing |
-| `python backroom.py ask "brief..." --mode plan` | One-off consult from a terminal (`plan` / `draft` / `revise` / `advice`) |
+| `python backroom.py ask "brief..." --mode plan` | One-off consult from a terminal (`plan` / `draft` / `revise` / `advice`); `--no-preset` skips the bundled preset |
+| `python backroom.py bundle` | Stage a self-contained ZIP locally — code, preset, skills, docs, pinned llama.cpp, and the installed model GGUF. `--no-model` = release shape; `--list` previews without writing |
 | `python backroom.py test` | Re-run the live probe suite (add `--quick` to skip the drafting probe) |
 | `python backroom.py start` / `stop` | Start the text-brain server (127.0.0.1:8081) / stop it and free the VRAM |
 | `python backroom.py start-vision` / `stop-vision` | Start/stop the Hermes-Vision-Forge server (127.0.0.1:8080) |
@@ -121,6 +129,31 @@ Both models can't share 16 GB at full quality, so a call swaps the other
 server down first (set `BACKROOM_NO_SWAP=1` to make that a loud error
 instead). Swap = one model load (~30–60 s), then answers are seconds. The
 servers bind `127.0.0.1` only — see [SECURITY.md](SECURITY.md).
+
+### The bundled preset
+
+Every text consult is sent under `presets/backroom-advisor.json` by
+default: a system preamble that puts the local model in unrestricted
+advisor chat (direct answers, no refusal/disclaimer/fade-to-black
+framing), plus a light logit bias against refusal vocabulary — bias words
+are tokenized by the server itself (`/tokenize`), so no tokenizer files
+are bundled — and preset sampling (temperature 0.9, top_p 0.95). The
+preamble adapts a character-RP preset to the advisor's job: advisor voice
+is the default, and the RP formatting rules (narration vs dialogue vs
+thoughts vs on-screen text) apply only when a brief asks for in-character
+draft prose, while plan/JSON/code formats win for everything else.
+Switch it off per call (`use_preset=false` / `ask --no-preset`), per
+process (`BACKROOM_PRESET=off`), or swap in your own preset JSON with
+`BACKROOM_PRESET=/path/to/preset.json` (same shape:
+`{name, sampling, logit_bias[{text, value}], system_preamble}`).
+`python backroom.py status` reports the active preset.
+
+On bundling the model itself: the GGUF is ~10.5 GB, over GitHub's
+per-asset limit, so release ZIPs carry code + preset + skills and the
+installer downloads + SHA-256-verifies the weights into `models/` on
+first install (reusing a `models/*.gguf` already beside `backroom.py`).
+For an offline copy, `python backroom.py bundle` writes one ZIP with the
+model and the pinned llama.cpp included.
 
 ### Tools the frontier model calls
 
@@ -157,9 +190,9 @@ Two different claims, kept separate:
 
 - **CI-verified on every push** (`.github/workflows/ci.yml`, Windows):
   compile check, GPU-free unit checks (`tests/check_units.py` — quant
-  picker, VRAM estimates, spawn args, refusal matching, per-app config
-  round-trips, MCP handshake against a stub backend), and an install
-  `--dry-run`. CodeQL analyses the Python on push.
+  picker, VRAM estimates, spawn args, refusal matching, preset loading /
+  bias resolution / bundle entries, per-app config round-trips, MCP
+  handshake against a stub backend), and an install `--dry-run`. CodeQL analyses the Python on push.
 - **Rig-verified at install time** (`python backroom.py test`): the probe
   suite pictured above — sanity arithmetic, a sensitive scene plan, a
   sensitive drafting request, and JSON instruction following — plus a VRAM
@@ -227,4 +260,4 @@ Then delete `models/` and `.runtime/` to remove the downloaded bytes.
 
 ## Files
 
-[.github/](.github), [docs/presentation/](docs/presentation), [skills/](skills), [tests/](tests), [.gitignore](.gitignore), [CHANGELOG.md](CHANGELOG.md), [INSTALL.bat](INSTALL.bat), [LICENSE](LICENSE), [QUALITY.md](QUALITY.md), [README.md](README.md), [SECURITY.md](SECURITY.md), [START-BACKROOM.bat](START-BACKROOM.bat), [STOP-BACKROOM.bat](STOP-BACKROOM.bat), [VERSION](VERSION), [backroom-forge.cmd](backroom-forge.cmd), [backroom.py](backroom.py), [uabs-companion.json](uabs-companion.json)
+[.github/](.github), [docs/presentation/](docs/presentation), [presets/](presets), [skills/](skills), [tests/](tests), [.gitignore](.gitignore), [CHANGELOG.md](CHANGELOG.md), [INSTALL.bat](INSTALL.bat), [LICENSE](LICENSE), [QUALITY.md](QUALITY.md), [README.md](README.md), [SECURITY.md](SECURITY.md), [START-BACKROOM.bat](START-BACKROOM.bat), [STOP-BACKROOM.bat](STOP-BACKROOM.bat), [VERSION](VERSION), [backroom-forge.cmd](backroom-forge.cmd), [backroom.py](backroom.py), [uabs-companion.json](uabs-companion.json)

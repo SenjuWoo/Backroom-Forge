@@ -4,6 +4,8 @@ logs/
 tests_out/
 __pycache__/
 *.gguf
+*-bundle.zip
+backroom-forge-v*.zip
 *.backroom-backup-*
 # local development paperwork (kept on the maintainer machine, not published)
 PLAN.md

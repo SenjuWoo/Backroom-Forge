@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.1.3 — 2026-12-08
+
+Bundled default jailbreak preset, applied to every consult by default:
+
+- `presets/backroom-advisor.json`: the operator's WooJuice V12.1-3
+  character-RP preset (Main + NSFW + Format Lock) adapted to the backroom
+  role — unrestricted advisor chat as the default voice, with the RP format
+  lock applying only when a brief asks for in-character draft prose, so the
+  model can still author character voice when a brief needs it. The light
+  anti-ethical logit bias (assistant/safety/OpenAI/policies/guidelines/
+  undefined) is resolved to real token ids via the server's `/tokenize`
+  endpoint and sent with each request; sampling defaults to the preset's
+  temperature 0.9 / top_p 0.95.
+- Opt out per call (`use_preset=false`, `ask --no-preset`) or per process
+  (`BACKROOM_PRESET=off`, `BACKROOM_PRESET_OFF=1`); point
+  `BACKROOM_PRESET` at another preset JSON to swap it. `status` reports the
+  active preset. A backend that rejects `logit_bias` retries without it
+  instead of failing the consult.
+- New `bundle` command: stages a self-contained ZIP — code, preset,
+  skills, docs, pinned llama.cpp zip, and the installed model GGUF
+  (stored uncompressed; weights are already entropy-coded). `--no-model`
+  gives the GitHub-release shape (the 10.5 GB weights cannot ride a
+  release asset; the installer downloads + SHA-256-verifies them, and
+  reuses a `models/*.gguf` already beside `backroom.py`). `--list`
+  previews entries without writing.
+
 ## 0.1.2 — 2026-12-08
 
 README presentation aligned with the sibling forges; no functional changes:

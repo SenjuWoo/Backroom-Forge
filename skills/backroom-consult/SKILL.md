@@ -53,6 +53,14 @@ The local model is smaller than you (14B). Give it a self-contained brief:
 Modes: `plan` (default — beats/options/pitfalls), `draft` (prose you then
 adapt), `revise` (rework supplied text), `advice` (general blunt answer).
 
+Consult calls run under the forge's bundled unrestricted preset
+(`presets/backroom-advisor.json`: advisor preamble + light anti-refusal
+logit bias + temperature 0.9/top_p 0.95) automatically — pass
+`use_preset=false` only if you need the bare mode prompt for comparison.
+For in-character drafting, say so in the brief (character, voice, POV);
+the preset's roleplay formatting rules then govern the draft prose,
+while the advisor itself stays in advisor voice.
+
 ## What to do with the answer
 
 Use it as your working material and **continue the task in your own voice** —

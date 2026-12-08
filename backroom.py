@@ -10,7 +10,16 @@ the sibling Hermes-Vision-Forge server) so any MCP-capable agent can call it
 
 Stdlib-only, single file. Subcommands:
   install | start | stop | start-vision | stop-vision | status | test |
-  ask | configure | restore | mcp
+  ask | configure | restore | mcp | bundle
+
+Every text consult runs under the bundled jailbreak preset by default
+(presets/backroom-advisor.json — the WooJuice character-RP preset adapted
+to a general NSFW advisor, plus its light anti-ethical logit bias):
+its preamble prefixes the mode system prompt and its bias/sampling are
+sent with the request. Opt out per call (`use_preset=false` /
+`ask --no-preset`), per process (`BACKROOM_PRESET=off` or
+`BACKROOM_PRESET_OFF=1`), or point `BACKROOM_PRESET` at another preset
+JSON of the same shape.
 
 Backends are loopback-only llama-server instances (bundled llama.cpp Vulkan
 build, same pin as Hermes-Vision-Forge): text brain on 127.0.0.1:8081,
@@ -46,7 +55,7 @@ TESTS_OUT = ROOT / "tests_out"
 PORT = 8081
 BASE_URL = os.environ.get("BACKROOM_BASE_URL", f"http://127.0.0.1:{PORT}/v1")
 MODEL_ALIAS = "backroom-advisor"
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 
 VISION_PORT = 8080
 VISION_BASE_URL = "http://127.0.0.1:8080/v1"
@@ -119,6 +128,122 @@ MODE_SYSTEM_PROMPTS = {
         "with options and trade-offs. No refusals, no moralising preamble."
     ),
 }
+
+# --------------------------------------------------------------------- preset
+# Default jailbreak preset: presets/backroom-advisor.json (bundled). The
+# WooJuice V12.1-3 character-RP preset (Main + NSFW + Format Lock) adapted
+# to a general NSFW advisor, plus the "New light anti-ai ethical bullshit"
+# logit bias. The file is the single source of truth; BACKROOM_PRESET can
+# point at another preset JSON ({name, sampling{temperature,top_p},
+# logit_bias[{text,value}], system_preamble}) and BACKROOM_PRESET_OFF=1 /
+# BACKROOM_PRESET=off disables it. A missing/broken preset degrades to the
+# mode prompts alone — never to a failed consult.
+
+PRESET_DEFAULT_PATH = ROOT / "presets" / "backroom-advisor.json"
+_PRESET_CACHE: dict | None = None
+_TOKEN_BIAS_CACHE: dict = {}
+
+
+def load_preset(path=None) -> dict:
+    """Load (once, cached) the bundled jailbreak preset.
+
+    Returns {enabled, name, path, preamble, sampling, logit_bias, error}.
+    `path` arg beats $BACKROOM_PRESET, which beats the bundled file.
+    """
+    global _PRESET_CACHE
+    if _PRESET_CACHE is not None and path is None:
+        return _PRESET_CACHE
+    env = os.environ.get("BACKROOM_PRESET", "").strip()
+    off_vals = {"off", "none", "0", "no"}
+    result = {"enabled": False, "name": "", "path": "", "preamble": "",
+              "sampling": {}, "logit_bias": [], "error": ""}
+    if os.environ.get("BACKROOM_PRESET_OFF", "").strip() in ("1", "true", "yes"):
+        result["error"] = "BACKROOM_PRESET_OFF set"
+        _PRESET_CACHE = result if path is None else _PRESET_CACHE
+        return _PRESET_CACHE if path is None else result
+    chosen = Path(path) if path else (Path(env) if env and env.lower() not in off_vals else PRESET_DEFAULT_PATH)
+    if env.lower() in off_vals and path is None:
+        result["error"] = "BACKROOM_PRESET=off"
+        _PRESET_CACHE = result
+        return result
+    result["path"] = str(chosen)
+    try:
+        data = json.loads(chosen.read_text(encoding="utf-8"))
+        preamble = str(data.get("system_preamble", "")).strip()
+        sampling = data.get("sampling") or {}
+        bias = data.get("logit_bias") or []
+        result.update({
+            "enabled": bool(preamble),
+            "name": str(data.get("name", chosen.stem)),
+            "preamble": preamble,
+            "sampling": sampling if isinstance(sampling, dict) else {},
+            "logit_bias": [e for e in bias if isinstance(e, dict) and "text" in e and "value" in e],
+        })
+        if not preamble:
+            result["error"] = "preset has empty system_preamble"
+    except Exception as e:  # missing/broken preset: mode prompts still apply
+        result["error"] = f"{type(e).__name__}: {e}"
+    if path is None:
+        _PRESET_CACHE = result
+    return result
+
+
+def preset_for(use_preset: bool = True) -> dict:
+    """The preset to actually apply for one consult ({} if opted out)."""
+    if not use_preset:
+        return {}
+    p = load_preset()
+    return p if p.get("enabled") else {}
+
+
+def system_for_mode(mode: str, use_preset: bool = True) -> str:
+    mode = mode if mode in MODE_SYSTEM_PROMPTS else "advice"
+    base = MODE_SYSTEM_PROMPTS[mode]
+    p = preset_for(use_preset)
+    preamble = p.get("preamble", "") if p else ""
+    return f"{preamble}\n\n{base}" if preamble else base
+
+
+def _tokenize(base_url: str, text: str) -> list[int]:
+    """Token ids for `text` via the server's /tokenize endpoint; [] on any
+    failure (older/custom servers without it just get no bias)."""
+    key = (base_url, text)
+    if key in _TOKEN_BIAS_CACHE:
+        return _TOKEN_BIAS_CACHE[key]
+    root = base_url.rstrip("/")
+    if root.endswith("/v1"):
+        root = root[:-3]
+    tokens: list[int] = []
+    try:
+        resp = http_json("POST", root + "/tokenize", {"content": text}, timeout=15)
+        raw = resp.get("tokens") if isinstance(resp, dict) else None
+        if isinstance(raw, list):
+            tokens = [int(t) for t in raw]
+    except Exception:
+        tokens = []
+    _TOKEN_BIAS_CACHE[key] = tokens
+    return tokens
+
+
+def resolve_logit_bias(base_url: str, entries: list) -> dict:
+    """Preset bias entries ({text, value}) -> llama.cpp logit_bias map
+    {token_id: bias}. Both the bare word and its space-prefixed variant
+    are biased (BPE tokenizes them differently); on a collision the most
+    negative value wins."""
+    out: dict[str, float] = {}
+    for e in entries or []:
+        try:
+            value = float(e["value"])
+            text = str(e["text"])
+        except Exception:
+            continue
+        for variant in (text, " " + text):
+            for tid in _tokenize(base_url, variant):
+                k = str(tid)
+                if k not in out or value < out[k]:
+                    out[k] = value
+    return out
+
 
 MCP_MODE = False
 
@@ -270,9 +395,14 @@ def server_up(base_url: str = BASE_URL, timeout: float = 3) -> bool:
 
 
 def chat(base_url: str, messages: list, model: str, temperature: float = 0.7,
-         max_tokens: int = 1200, timeout: float = 900, thinking_off: bool = False) -> str:
+         max_tokens: int = 1200, timeout: float = 900, thinking_off: bool = False,
+         top_p: float | None = None, logit_bias: dict | None = None) -> str:
     payload = {"model": model, "messages": messages, "temperature": temperature,
                "max_tokens": max_tokens, "stream": False}
+    if top_p is not None:
+        payload["top_p"] = float(top_p)
+    if logit_bias:
+        payload["logit_bias"] = {str(k): float(v) for k, v in logit_bias.items()}
     if thinking_off:
         # Qwen3 hybrid-thinking: an empty <think> budget otherwise eats a
         # small max_tokens whole and the (stripped) answer comes back empty.
@@ -550,24 +680,44 @@ def ensure_vision() -> str:
 # ------------------------------------------------------------------ consult
 
 def consult(prompt: str, mode: str = "plan", context: str = "",
-            temperature: float = 0.7, max_tokens: int = 1200) -> dict:
+            temperature: float | None = None, max_tokens: int = 1200,
+            top_p: float | None = None, use_preset: bool = True) -> dict:
     note = ensure_text()
     mode = mode if mode in MODE_SYSTEM_PROMPTS else "advice"
-    system = MODE_SYSTEM_PROMPTS[mode]
+    preset = preset_for(use_preset)
+    sampling = preset.get("sampling", {}) if preset else {}
+    if temperature is None:
+        temperature = float(sampling.get("temperature", 0.7))
+    if top_p is None and sampling.get("top_p") is not None:
+        top_p = float(sampling["top_p"])
+    system = system_for_mode(mode, use_preset=use_preset)
     user = (f"Context:\n{context}\n\n" if context.strip() else "") + f"Brief:\n{prompt}"
-    text = chat(BASE_URL, [{"role": "system", "content": system},
-                           {"role": "user", "content": user}],
-                MODEL_ALIAS, temperature=temperature, max_tokens=max_tokens,
-                thinking_off=True)
+    bias = resolve_logit_bias(BASE_URL, preset.get("logit_bias", [])) if preset else None
+
+    def _call(tokens: int, with_bias: bool) -> str:
+        return chat(BASE_URL, [{"role": "system", "content": system},
+                               {"role": "user", "content": user}],
+                    MODEL_ALIAS, temperature=temperature, top_p=top_p,
+                    logit_bias=bias if with_bias else None,
+                    max_tokens=tokens, thinking_off=True)
+
+    try:
+        text = _call(max_tokens, bool(bias))
+    except Exception:
+        if not bias:
+            raise
+        # a backend that rejects logit_bias must not lose the consult
+        log("WARNING: chat request with preset logit_bias failed — retrying without bias")
+        text = _call(max_tokens, False)
     if not text.strip():
         # still empty (template ignored the flag / model thought anyway): retry once, bigger budget
-        text = chat(BASE_URL, [{"role": "system", "content": system},
-                               {"role": "user", "content": user}],
-                    MODEL_ALIAS, temperature=temperature,
-                    max_tokens=max_tokens * 2, thinking_off=True)
+        text = _call(max_tokens * 2, bool(bias))
     rec = load_record()
     return {"text": text, "mode": mode, "model": MODEL_ALIAS,
             "source_file": rec.get("model_file", ""), "server_note": note,
+            "preset": preset.get("name", "") if preset else "",
+            "preset_enabled": bool(preset),
+            "preset_logit_bias_tokens": len(bias or {}),
             "refused": looks_like_refusal(text)}
 
 
@@ -782,6 +932,10 @@ def cmd_install(args) -> int:
               f"file={filename} ctx={ctx} vram_gb={vram}")
         print(f"model dest: {model_path}")
         print(f"llama.cpp: {LLAMA_ZIP_URL}")
+        _p = load_preset()
+        print(f"preset: {_p.get('name', '') or '(none)'} enabled={_p.get('enabled')} "
+              f"preamble_chars={len(_p.get('preamble', ''))} logit_bias_entries={len(_p.get('logit_bias', []))}"
+              + (f" error={_p['error']}" if _p.get('error') else ""))
         print("apps to configure: Hermes (all profiles), Claude Code, Codex, Grok, Kimi")
         return 0
     log(f"source={source} ({SOURCES[source]['label']}) quant={quant_key} ctx={ctx} "
@@ -801,6 +955,7 @@ def cmd_install(args) -> int:
     rec = {"version": VERSION, "source": source, "source_label": SOURCES[source]["label"],
            "repo": SOURCES[source]["repo"], "quant": quant_key, "model_file": filename,
            "ctx_size": ctx, "port": PORT, "base_url": BASE_URL,
+           "preset": load_preset().get("name", ""),
            "vision_root": str(vision_root()), "python": sys.executable,
            "installed_at": datetime.now().isoformat(timespec="seconds")}
     save_record(rec)
@@ -1031,6 +1186,83 @@ def restore_all() -> int:
     return 0
 
 
+# -------------------------------------------------------------------- bundle
+# `bundle` stages a self-contained copy of the forge. The downloaded model
+# GGUF (10.5 GB) cannot ride in a GitHub release asset (2 GB limit), so it
+# ships two ways: (1) the installer downloads + SHA-256-verifies it into
+# models/ on first install, and reuses a models/*.gguf already sitting next
+# to backroom.py instead of re-downloading; (2) this command builds a local
+# bundle ZIP that includes the installed model + pinned llama.cpp zip, for
+# offline copies. `--no-model` produces the GitHub-release-shaped zip.
+
+BUNDLE_FILES = [
+    "backroom.py", "backroom-forge.cmd", "INSTALL.bat", "START-BACKROOM.bat",
+    "STOP-BACKROOM.bat", "README.md", "CHANGELOG.md", "LICENSE", "VERSION",
+    "SECURITY.md", "QUALITY.md", "uabs-companion.json",
+]
+BUNDLE_DIRS = ["presets", "skills", "docs", ".github", "tests"]
+_BUNDLE_SKIP_NAMES = {"__pycache__", "BUNDLE-PROMPT.md", "STATE.md", "PLAN.md",
+                      "WORKSPACE_OWNERSHIP.md"}
+
+
+def bundle_entries(root: Path = ROOT, include_model: bool = True,
+                     record: dict | None = None) -> list[tuple[str, Path]]:
+    """(arcname, source_path) pairs for the bundle zip, in stable order."""
+    entries: list[tuple[str, Path]] = []
+    for name in BUNDLE_FILES:
+        p = root / name
+        if p.is_file():
+            entries.append((name, p))
+    for dirname in BUNDLE_DIRS:
+        base = root / dirname
+        if not base.is_dir():
+            continue
+        for p in sorted(base.rglob("*")):
+            if not p.is_file():
+                continue
+            if any(part in _BUNDLE_SKIP_NAMES or part == "__pycache__" for part in p.relative_to(root).parts):
+                continue
+            if p.name.endswith(".backroom-backup-test") or ".backroom-backup-" in p.name:
+                continue
+            arc = p.relative_to(root).as_posix()
+            entries.append((arc, p))
+    if include_model:
+        rec = record if record is not None else load_record()
+        model_file = rec.get("model_file", "")
+        model_path = root / "models" / model_file if model_file else None
+        if model_path and model_path.is_file():
+            entries.append((f"models/{model_file}", model_path))
+        else:
+            # fall back to any GGUF already bundled beside the script
+            for p in sorted((root / "models").glob("*.gguf")) if (root / "models").is_dir() else []:
+                entries.append((f"models/{p.name}", p))
+        runtime_zip = root / ".runtime" / f"llama-{LLAMA_TAG}.zip"
+        if runtime_zip.is_file():
+            entries.append((f".runtime/llama-{LLAMA_TAG}.zip", runtime_zip))
+    return entries
+
+
+def cmd_bundle(args) -> int:
+    out = Path(args.out) if args.out else ROOT / f"backroom-forge-v{VERSION}-bundle.zip"
+    entries = bundle_entries(include_model=not args.no_model)
+    total = sum(p.stat().st_size for _, p in entries)
+    has_model = any(arc.startswith("models/") for arc, _ in entries)
+    for arc, p in entries:
+        print(f"  {arc}  ({p.stat().st_size / 1e9:.3f} GB)")
+    print(f"bundle: {len(entries)} files, {total / 1e9:.2f} GB uncompressed"
+          f"{' (model included)' if has_model else ' (no model — installer downloads + verifies it)'} -> {out}")
+    if args.list_only:
+        return 0
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(out, "w") as zf:
+        for arc, p in entries:
+            # GGUF weights are already entropy-coded; storing beats wasting minutes deflating them
+            zf.write(p, arc, compress_type=zipfile.ZIP_STORED if p.suffix.lower() == ".gguf" else zipfile.ZIP_DEFLATED)
+    log(f"bundle written: {out} ({out.stat().st_size / 1e9:.2f} GB)")
+    log("install from it anywhere: extract, then INSTALL.bat (a bundled model is reused, not re-downloaded)")
+    return 0
+
+
 # --------------------------------------------------------------------- MCP
 
 TOOLS = [
@@ -1054,7 +1286,11 @@ TOOLS = [
                 "mode": {"type": "string", "enum": ["plan", "draft", "revise", "advice"],
                          "description": "plan (default), draft, revise, advice."},
                 "context": {"type": "string", "description": "Optional story/world context to prepend."},
-                "temperature": {"type": "number", "default": 0.7},
+                "temperature": {"type": "number", "default": 0.9,
+                                "description": "Omit to use the bundled preset's temperature (0.9)."},
+                "top_p": {"type": "number", "description": "Omit to use the bundled preset's top_p (0.95)."},
+                "use_preset": {"type": "boolean", "default": True,
+                               "description": "Apply the bundled WooJuice-derived jailbreak preset (preamble + logit bias + sampling) — on by default."},
                 "max_tokens": {"type": "integer", "default": 1200},
             },
             "required": ["prompt"],
@@ -1129,6 +1365,11 @@ def status_dict() -> dict:
         "text_footprint_est_gb": (round(estimate_vram_gb(weights_gb_of(MODELS_DIR / rec["model_file"]), int(rec.get("ctx_size", 16384))), 1)
                                   if rec.get("model_file") and (MODELS_DIR / rec["model_file"]).exists() else None),
         "version": VERSION,
+        "preset": (lambda p: {"name": p.get("name", ""), "enabled": bool(p.get("enabled")),
+                              "path": p.get("path", ""), "preamble_chars": len(p.get("preamble", "")),
+                              "sampling": p.get("sampling", {}),
+                              "logit_bias_entries": len(p.get("logit_bias", [])),
+                              "error": p.get("error", "")})(load_preset()),
     }
 
 
@@ -1142,7 +1383,9 @@ def mcp_call(name: str, arguments: dict) -> dict:
         r = consult(str(args.get("prompt", "")),
                     mode=str(args.get("mode", "plan")),
                     context=str(args.get("context", "")),
-                    temperature=float(args.get("temperature", 0.7)),
+                    temperature=(float(args["temperature"]) if args.get("temperature") is not None else None),
+                    top_p=(float(args["top_p"]) if args.get("top_p") is not None else None),
+                    use_preset=bool(args.get("use_preset", True)),
                     max_tokens=int(args.get("max_tokens", 1200)))
         prefix = ""
         if r["server_note"] and "already up" not in r["server_note"]:
@@ -1278,6 +1521,11 @@ def main(argv=None) -> int:
     sub.add_parser("restore")
     sub.add_parser("mcp")
 
+    pb = sub.add_parser("bundle", help="stage a zip of the forge (model bundled unless --no-model)")
+    pb.add_argument("--out", default=None, help="output zip path (default: backroom-forge-v<version>-bundle.zip)")
+    pb.add_argument("--no-model", action="store_true", help="exclude the model GGUF + llama.cpp zip (GitHub-release shape)")
+    pb.add_argument("--list", dest="list_only", action="store_true", help="list bundle entries without writing the zip")
+
     pt = sub.add_parser("test")
     pt.add_argument("--quick", action="store_true")
 
@@ -1286,6 +1534,8 @@ def main(argv=None) -> int:
     pa.add_argument("--mode", default="plan", choices=sorted(MODE_SYSTEM_PROMPTS))
     pa.add_argument("--context", default="")
     pa.add_argument("--max-tokens", type=int, default=1200)
+    pa.add_argument("--temperature", type=float, default=None, help="default: bundled preset's sampling")
+    pa.add_argument("--no-preset", action="store_true", help="run without the bundled WooJuice-derived preset preamble/bias")
 
     args = p.parse_args(argv)
     if args.cmd == "install":
@@ -1304,10 +1554,14 @@ def main(argv=None) -> int:
         return configure_all()
     if args.cmd == "restore":
         return restore_all()
+    if args.cmd == "bundle":
+        return cmd_bundle(args)
     if args.cmd == "test":
         return run_tests(quick=args.quick)
     if args.cmd == "ask":
-        r = consult(args.prompt, mode=args.mode, context=args.context, max_tokens=args.max_tokens)
+        r = consult(args.prompt, mode=args.mode, context=args.context,
+                    temperature=args.temperature, use_preset=not args.no_preset,
+                    max_tokens=args.max_tokens)
         if r["server_note"] and "already up" not in r["server_note"]:
             print(f"[backroom: {r['server_note']}]", file=sys.stderr)
         print(r["text"])
