@@ -46,7 +46,7 @@ TESTS_OUT = ROOT / "tests_out"
 PORT = 8081
 BASE_URL = os.environ.get("BACKROOM_BASE_URL", f"http://127.0.0.1:{PORT}/v1")
 MODEL_ALIAS = "backroom-advisor"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 
 VISION_PORT = 8080
 VISION_BASE_URL = "http://127.0.0.1:8080/v1"

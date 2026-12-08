@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.1 — 2026-12-08
+
+Presentation rebuild; no functional changes:
+
+- New designed gallery at 1920×1080: app-mark hero, architecture flow
+  diagram (clients → MCP server → local brains, GPU swap + VRAM preflight),
+  and rebuilt terminal screenshots for status and verification output.
+- Every card inspected pixel-wise before shipping (overflow/clipping
+  defects found and fixed), design detector clean, and the bundle
+  presentation gate passes (`--kind tool`).
+- README restructured around the gallery with captioned proof shots.
+
 ## 0.1.0 — 2026-12-08
 
 First release. A local advisor model that MCP-capable AI assistants consult

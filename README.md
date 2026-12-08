@@ -38,12 +38,20 @@ gets silently softened or misdescribed.
 - **Local only** — loopback servers, no cloud calls, no telemetry, stdlib-only
   Python (nothing to pip install).
 
-![Installer registration result across five AI apps](docs/presentation/status.png)
+## Gallery
 
-*Status output from the maintainer rig: model, footprint estimate, both
-server states, and per-app registration in one screen.*
+![How a consult flows: frontier assistants to the Backroom MCP server to the two local brains](docs/presentation/flow.png)
 
-![Smoke test output: offline checks and live model probes passing](docs/presentation/smoke.png)
+*The consult path: any frontier assistant calls the MCP server, which runs
+the text brain or the vision brain on your GPU — swapping as needed, with a
+VRAM preflight before every load.*
+
+![Status output: text brain down, vision server up, footprint estimate and per-app registration](docs/presentation/screenshot-status.png)
+
+*Status output from the maintainer rig: server states, installed model and
+quant, estimated VRAM footprint, and per-app registration in one screen.*
+
+![Verification output: offline checks and live probes passing with a VRAM preflight line](docs/presentation/screenshot-smoke.png)
 
 *The offline unit checks and the live probe suite (sanity, sensitive planning,
 sensitive drafting, instruction following) — the same commands CI runs, minus
