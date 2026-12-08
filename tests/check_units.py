@@ -441,6 +441,46 @@ _ms = backroom._McpServer(_io2.BytesIO(), _mb)
 _ms.handle({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": ["x"]})
 check("mcp: non-object params -> -32602 reply", b'"id": 7' in _mb.getvalue() and b"-32602" in _mb.getvalue())
 
+# --- idle-asleep text brain + resident vision (0.2.1): swap vision out before the wake reload ---
+_sv = {n: getattr(backroom, n) for n in ("server_up", "port_listening", "server_sleeping", "wait_brain_idle",
+                                         "stop_vision_server", "start_text_server", "external_backend",
+                                         "_wait_up", "http_json")}
+_evt = []
+backroom._wait_up = lambda *a, **k: _evt.append("wait")
+backroom.external_backend = lambda: False
+backroom.server_up = lambda *a, **k: True
+backroom.port_listening = lambda port: port == backroom.PORT or (port == backroom.VISION_PORT and "stopped" not in _evt)
+backroom.server_sleeping = lambda *a, **k: True
+backroom.wait_brain_idle = lambda brain, *a, **k: _evt.append(f"idle:{brain}")
+backroom.stop_vision_server = lambda: _evt.append("stopped") or 0
+backroom.start_text_server = lambda *a, **k: _evt.append("started") or 0
+try:
+    _note = backroom.ensure_text()
+    check("sleep+vision: vision swapped out before the wake, text not restarted",
+          _evt == ["idle:vision", "stopped", "wait"] and "idle-asleep" in _note)
+    _evt.clear(); _evt.append("stopped")  # vision gone, text asleep: wait out the reload, no restart
+    backroom.server_up = lambda *a, **k: "wait" in _evt
+    _note = backroom.ensure_text()
+    check("sleep, no vision: reload awaited, not restarted", _evt == ["stopped", "wait"] and "started" not in _note)
+    backroom.server_up = lambda *a, **k: True
+    _evt.clear(); _evt.append("stopped")  # vision already gone: plain fast path
+    backroom.server_sleeping = lambda *a, **k: False
+    check("awake text, no vision: fast path", backroom.ensure_text() == "text server already up" and _evt == ["stopped"])
+    # read-only probes must not touch /models or /slots on an asleep server (both wake it)
+    _hits = []
+    backroom.http_json = lambda method, url, *a, **k: _hits.append(url.rsplit("/", 1)[-1]) or (
+        {"is_sleeping": True} if url.endswith("/props") else [{"is_processing": True}])
+    backroom.server_sleeping = _sv["server_sleeping"]
+    backroom.server_up = _sv["server_up"]
+    check("status probe on asleep server reads /props only",
+          backroom.server_state() == "asleep" and _hits == ["props"])
+    _hits.clear()
+    check("busy probe on asleep server skips /slots", backroom.server_busy(backroom.BASE_URL) is False and "slots" not in _hits)
+except Exception as _e:
+    check(f"sleep+vision swap ({_e!r})", False)
+for _n, _f in _sv.items():
+    setattr(backroom, _n, _f)
+
 # --- loopback calls ignore HTTP(S)_PROXY (seen live: proxied machine could not see its servers) ---
 import http.server as _hs
 class _OkHandler(_hs.BaseHTTPRequestHandler):

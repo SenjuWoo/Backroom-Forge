@@ -66,7 +66,7 @@ RUNTIME_DIR = ROOT / ".runtime"
 LOGS_DIR = ROOT / "logs"
 TESTS_OUT = ROOT / "tests_out"
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 PORT = 8081
 DEFAULT_BASE_URL = f"http://127.0.0.1:{PORT}/v1"
 BASE_URL = os.environ.get("BACKROOM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
@@ -626,8 +626,24 @@ def server_sleeping(base_url: str) -> bool:
         return False
 
 
+def server_state(base_url: str = BASE_URL, timeout: float = 3) -> str:
+    """'up', 'asleep' or 'down', read-only. Measured on b13056: /props and
+    /health leave an idle-asleep server asleep, while /models and /slots
+    start the multi-GB reload, so a status probe must ask /props first."""
+    if is_local_managed(base_url):
+        _host, port = _url_host_port(base_url)
+        if port and not port_listening(port):
+            return "down"
+    if server_sleeping(base_url):
+        return "asleep"
+    return "up" if server_up(base_url, timeout=timeout) else "down"
+
+
 def server_busy(base_url: str) -> bool:
-    """A llama-server slot is processing a request (GET /slots). Unknown -> False."""
+    """A llama-server slot is processing a request (GET /slots). Unknown -> False.
+    An idle-asleep server holds no request, and /slots would wake it."""
+    if server_sleeping(base_url):
+        return False
     try:
         slots = http_json("GET", _server_root(base_url) + "/slots", timeout=5)
         return any(isinstance(s, dict) and s.get("is_processing") for s in slots or [])
@@ -1103,10 +1119,23 @@ def ensure_text(on_wait=None, lease: Lease | None = None) -> str:
         if lease:
             lease.acquire()
         return "external backend"
-    if lease is None and server_up():
+    if lease is None and not port_listening(VISION_PORT) and server_up():
         return "text server already up"
     with GpuLock(on_wait=on_wait):
         notes = []
+        # /props first: it reports is_sleeping without waking the server,
+        # while a model request (even /v1/models) may start the reload
+        if not external_backend() and port_listening(PORT) and server_sleeping(BASE_URL):
+            if port_listening(VISION_PORT):
+                # the reload puts ~12 GB of weights back next to the resident
+                # vision model: swap vision out first, as for a cold start
+                _swap_check("vision")
+                wait_brain_idle("vision", VISION_BASE_URL, on_wait)
+                stop_vision_server()
+                notes.append("stopped vision server so the idle-asleep text brain reloads on a free GPU")
+            # /models starts the reload; wait it out here instead of letting a
+            # 3 s probe time out and report the text server as down
+            _wait_up(BASE_URL, on_wait=on_wait, label="text")
         if not server_up():
             if os.environ.get("BACKROOM_NO_AUTOSTART") == "1":
                 raise RuntimeError("text server is down and BACKROOM_NO_AUTOSTART=1")
@@ -1246,12 +1275,15 @@ def consult(prompt: str, mode: str = "plan", context: str = "",
     rec = load_record()
     tokens = _clamp_tokens(max_tokens, int(rec.get("ctx_size", 16384)))
     t0 = time.time()
+    # read before anything else touches the server: a model request wakes it
+    was_asleep = not external_backend() and port_listening(PORT) and server_sleeping(BASE_URL)
+    if was_asleep and on_progress:
+        on_progress("waking the text brain (reloading weights from disk)")
     with Lease("text") as lease:
         note = ensure_text(on_wait=(lambda m: on_progress(m)) if on_progress else None, lease=lease)
-        if not external_backend() and server_sleeping(BASE_URL):
-            note = (note + "; " if note and "already up" not in note else "") +                 "text brain was idle-asleep; reloaded its weights"
-            if on_progress:
-                on_progress("waking the text brain (reloading weights from disk)")
+        if was_asleep:
+            note = ((note + "; ") if note and "already up" not in note else "") + \
+                "text brain was idle-asleep; reloaded its weights"
         bias_report: dict = {}
         bias = resolve_logit_bias(BASE_URL, preset.get("logit_bias", []), bias_report) if preset else None
 
@@ -2142,13 +2174,24 @@ def hermes_configs() -> list[Path]:
     return out
 
 
+def _claude_desktop_config(appdata: Path) -> Path:
+    """Claude Desktop's config: %APPDATA%\\Claude, or the Microsoft Store
+    package's redirected copy under %LOCALAPPDATA%\\Packages\\Claude_*."""
+    plain = appdata / "Claude" / "claude_desktop_config.json"
+    if plain.exists():
+        return plain
+    pkgs = local_appdata() / "Packages"
+    hits = sorted(pkgs.glob("Claude_*/LocalCache/Roaming/Claude/claude_desktop_config.json")) if pkgs.is_dir() else []
+    return hits[0] if hits else plain
+
+
 def app_targets() -> list[dict]:
     home = Path.home()
     appdata = Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming")
     targets = [{"app": "Hermes", "path": cfg, "kind": "yaml"} for cfg in hermes_configs()]
     for name, p, kind in [
         ("Claude Code", home / ".claude.json", "json"),
-        ("Claude Desktop", appdata / "Claude" / "claude_desktop_config.json", "json"),
+        ("Claude Desktop", _claude_desktop_config(appdata), "json"),
         ("Kimi", home / ".kimi-code" / "mcp.json", "json"),
         ("Gemini CLI", home / ".gemini" / "settings.json", "json-gemini"),
         ("VS Code", appdata / "Code" / "User" / "mcp.json", "json-vscode"),
@@ -2501,13 +2544,13 @@ def status_dict() -> dict:
     p = load_preset()
     smi = _nvidia_smi("memory.total,memory.free")
     return {
-        "text_server": ("up" if server_up() else "down") + (" (external)" if external_backend() else ""),
+        "text_server": server_state() + (" (external)" if external_backend() else ""),
         "text_base_url": BASE_URL,
         "model": model_file or "(not installed)",
         "source": rec.get("source", ""),
         "quant": rec.get("quant", ""),
         "ctx_size": rec.get("ctx_size", ""),
-        "vision_server": "up" if server_up(VISION_BASE_URL, timeout=5) else "down",
+        "vision_server": server_state(VISION_BASE_URL, timeout=5),
         "vision_base_url": VISION_BASE_URL,
         "vision_root": str(vision_root()),
         "gpu_vram_gb": round(smi[0] / 1024, 2) if smi else None,
@@ -2814,8 +2857,11 @@ def doctor_checks() -> list[dict]:
         conflict = _port_conflict(PORT)
         if conflict:
             add("text port", "FAIL", f"{PORT} held by {conflict}")
-        up = server_up()
-        add("text server", "PASS" if up else "WARN", "up" if up else "down (auto-starts on first consult)")
+        state = server_state()
+        up = state == "up"
+        add("text server", "PASS" if state != "down" else "WARN",
+            {"up": "up", "asleep": "idle-asleep (weights unloaded; the next consult reloads them)"}.get(
+                state, "down (auto-starts on first consult)"))
         if up and p.get("enabled"):
             rep: dict = {}
             n = len(resolve_logit_bias(BASE_URL, p.get("logit_bias", []), rep))

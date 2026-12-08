@@ -201,7 +201,8 @@ model and the pinned llama.cpp included.
 - The text brain sleeps after 15 idle minutes (weights unloaded, VRAM
   freed) and reloads on the next request. A reload takes seconds from an
   SSD and a few minutes from a hard drive; MCP calls keep sending progress
-  while it runs. `BACKROOM_SLEEP_IDLE=<seconds>` changes the window, `0`
+  while it runs. `status` and `doctor` show a sleeping brain as `asleep`
+  without waking it. `BACKROOM_SLEEP_IDLE=<seconds>` changes the window, `0`
   keeps the weights resident.
 
 ### Environment variables

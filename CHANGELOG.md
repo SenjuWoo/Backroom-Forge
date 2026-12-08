@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.1 — 2026-12-08
+
+Fixed:
+
+- **Waking text model loaded next to a resident vision model.** Measured on
+  llama.cpp b13056: `/props` and `/health` leave an idle-asleep server
+  asleep, but `/models` and `/slots` start the weight reload. The liveness
+  probe asked `/models` first, so the ~12 GB reload began next to the
+  resident vision model and vision was only swapped out after the probe timed
+  out. The sleep state is now read from `/props` first and vision is swapped
+  out before anything wakes the text brain; the reload is then awaited
+  instead of being reported as a down server.
+- **`status` and `doctor` woke a sleeping brain** (a full reload from disk)
+  and then reported it as down. They now read `/props` and show
+  `asleep` without touching the weights.
+- The busy check before a swap no longer polls `/slots` on a sleeping
+  server, which reloaded the text brain just before it was stopped for
+  vision.
+- Claude Desktop installed from the Microsoft Store is found (its config
+  lives in the package's redirected AppData).
+- SECURITY.md lists every app config the installer may touch and the
+  loopback proxy rule.
+
 ## 0.2.0 — 2026-12-08
 
 Full audit and rework of the core. Purpose, preset, prompts and explicit

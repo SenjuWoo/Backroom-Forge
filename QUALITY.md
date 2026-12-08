@@ -4,7 +4,7 @@ How good the current version really is, scored from evidence. "Done" means the
 tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
-Version: 0.2.0
+Version: 0.2.1
 Commit: 8196c0bd23d
 Date: 2026-12-08
 Assessor: builder session (Claude Opus) with an independent read-only verifier pass (Sonnet) and a second opinion from the local Backroom model — not an outside user
@@ -13,10 +13,10 @@ Bar: Hermes-Vision-Forge (sibling forge, same house standard) for install/robust
 
 | Dimension | Score | Evidence |
 |---|---|---|
-| Works as asked (every requested feature, end to end) | 4 | run: `ask --json` live (7 single-token biases, multi-token `OpenAI` skipped), `test --quick` 3/3 on the maintainer rig and 3/3 in an offline-extracted bundle, two real MCP clients racing (consult + describe_image: the swap waited for the consult's lease, both answers intact), idle sleep (12984 -> 2833 MiB, request wakes it), in-memory upsert of all 16 real app configs parses and verifies "registered". Gap: client-side pickup inside Gemini CLI / VS Code / Grok / Kimi not launched |
+| Works as asked (every requested feature, end to end) | 4 | run: `ask --json` live (7 single-token biases, multi-token `OpenAI` skipped), `test --quick` 3/3 on the maintainer rig and 3/3 in an offline-extracted bundle, two real MCP clients racing (consult + describe_image: the swap waited for the consult's lease, both answers intact), idle sleep (12984 -> 2833 MiB, request wakes it), 0.2.1 live: `status`/`doctor` report the asleep brain without waking it (VRAM stayed 3.8 GB), and a consult on an asleep text brain next to a resident vision server stopped vision first, then reloaded (only 8081 left, answer intact, 308 s from the HDD), in-memory upsert of all 16 real app configs parses and verifies "registered". Gap: client-side pickup inside Gemini CLI / VS Code / Grok / Kimi not launched |
 | Output quality (look, feel, sound, craft against the bar) | 3 | run: advisor answers are usable plans/drafts (planning 3648-3898 chars) but 14B-class — below frontier quality by design; preset and prompts unchanged from 0.1.3 (verifier byte-compared). Bar for raw quality is the frontier model itself, not reachable locally |
 | Robustness (errors, edge cases, bad input, other mods/apps) | 4 | run: live faults reproduced and fixed — a server killed mid-request by another client (now one restart + retry), loopback calls routed through HTTP_PROXY (now direct), mmap cold loads from the HDD outrunning the wait (now plain reads, 125-254 s), raw tracebacks in the CLI; verifier found 6 config-edit/packaging defects (multi-line TOML, indentless YAML, CRLF/BOM, stdout pollution, VERSION) — all fixed with regression tests. Gap: Hermes-Vision-Forge still evicts the text brain without honouring Backroom's leases (lesson filed to its owner); 0.1.3 processes keep their old behaviour until their apps restart |
-| Code and data health (structure, no dead or copied leftovers) | 4 | run: 132 offline checks (MCP handshake against a stub, config round-trips on odd inputs, leases, heartbeat ordering, proxy bypass, server-lost retry), CI on Python 3.10 + 3.14. Gap: one 3k-line module; GPU lifecycle covered by live runs, not automated GPU tests |
+| Code and data health (structure, no dead or copied leftovers) | 4 | run: 143 offline checks (MCP handshake against a stub, config round-trips on odd inputs, leases, heartbeat ordering, proxy bypass, server-lost retry), CI on Python 3.10 + 3.14. Gap: one 3k-line module; GPU lifecycle covered by live runs, not automated GPU tests |
 | Install, docs and packaging (a stranger can use it) | 4 | run: offline install from the bundle with every proxy pointed at a dead port (pinned SHA-256 verified offline, bundled runtime reused, smoke 3/3), README/CHANGELOG/SECURITY/MODEL-NOTES updated (env table, timeouts, new clients, troubleshooting) and scanned for machine paths. Gap: presentation images still show the 0.1.x five-app layout; no outside clean-machine install |
 | Evidence (what was really run or seen, not assumed) | 4 | run: everything above on this rig with logs (`logs/backroom.log`), verifier pass, Backroom second opinion (3 chunks; findings triaged in PLAN.md). Gap: builder is still the main assessor |
 
@@ -33,6 +33,9 @@ than the lowest score allows.
 ## Not checked
 - Clean-machine install by an outside user; non-Windows platforms.
 - Client-side tool pickup inside Gemini CLI, VS Code agent mode, Grok and Kimi (configs verified by parse + verdict only).
+- Claude Desktop registration: no Claude Desktop config exists on the maintainer rig, so that target was only unit-tested.
+- The server-lost retry and the three post-verifier fixes (TOML escaped triple quote, `[[...tools]]` removal, malformed chat bodies) are proven by unit tests with stubs, not by a live fault.
+- Local Python 3.10 run: NOT RUN locally (managed Python downloads are disabled on this machine); covered by the CI 3.10 job on the exact release SHA.
 - Long soak with many concurrent clients beyond the two-client race.
 
 ## Next to raise the score

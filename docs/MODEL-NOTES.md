@@ -69,9 +69,12 @@ Runtime behaviour that keeps it comfortable:
 - The text brain unloads itself after `BACKROOM_SLEEP_IDLE` seconds idle
   (default 900, llama-server `--sleep-idle-seconds`); the process and port
   stay up and the next request reloads the weights. Measured: 12984 MiB ->
-  2833 MiB used after the idle window, `/health` and `/v1/models` keep
-  answering while asleep (`/props` reports `is_sleeping`), and the waking
-  request reloaded from the HDD in 212 s. MCP calls send a progress
+  2833 MiB used after the idle window, and the waking request reloaded from
+  the HDD in 212 s. Which endpoints wake it (b13056, measured 0.2.1):
+  `/props` (reports `is_sleeping`) and `/health` leave it asleep; `/slots`
+  and `/v1/models` start the reload (VRAM 4.0 -> 13.6 GB; `/v1/models`
+  answered only after the 134 s reload). Status checks therefore read
+  `/props` first and never probe `/models` or `/slots` on a sleeping server. MCP calls send a progress
   heartbeat every 10 s during such a reload; set `BACKROOM_SLEEP_IDLE=0` to
   keep the weights resident if the GPU is not needed for anything else.
 - Text and vision brains swap automatically per call; generation speed on a
