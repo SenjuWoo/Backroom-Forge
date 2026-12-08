@@ -1,5 +1,87 @@
 # Changelog
 
+## 0.2.0 — 2026-12-08
+
+Full audit and rework of the core. Purpose, preset, prompts and explicit
+scope unchanged; everything around them made correct and sturdier.
+
+Fixed:
+
+- **Preset logit bias damaged ordinary text.** Each bias word was tokenized
+  and every resulting piece penalised, so `safety` → `s` + `afety` and
+  `policies` → `p` + `olicies` put −3/−6 on the bare tokens `s` and `p`, and
+  `OpenAI` hit `Open` and `AI`. Only variants that are exactly one token are
+  biased now; multi-token words are skipped and reported by `doctor`.
+- **Hermes config corruption.** A profile with `mcp_servers: {}` got a second
+  `mcp_servers` key (strict YAML parsers reject the whole file). Flow-empty
+  mappings, comments and 4-space child indentation are handled, and the
+  "already registered" check is scoped to the `mcp_servers` block.
+- **Tool timeouts.** Codex (60 s default) and Hermes (300 s) could time out a
+  consult that loads a model. Registrations now carry `tool_timeout_sec` /
+  `startup_timeout_sec` (Codex, Grok) and `timeout` / `connect_timeout`
+  (Hermes).
+- **Offline/bundled installs crashed** when Hugging Face was unreachable, and
+  re-downloaded the bundled llama.cpp zip. Model and runtime SHA-256 are
+  pinned (verification works offline), the bundled zip is reused, downloads
+  go to `.part` files, and a verified hash is cached so a re-run does not
+  re-hash 10 GB.
+- **Port sweeps killed foreign processes.** `stop`, `stop-vision` and the GPU
+  swap killed whatever listened on 8080/8081; only `llama-server` processes
+  are touched now, and listener detection no longer depends on an English
+  `netstat`.
+- **Clients swapped each other's brain down mid-generation.** Starting and
+  swapping run under a cross-process GPU lock, every in-flight request holds
+  a lease, and a swap waits for the other brain to go idle.
+- **Vision started without Hermes-Vision-Forge's tuned settings.** Vision is
+  now started through the owner forge's own `hermes_vision.py start` (image
+  token bounds, retry, state file), with a matching direct spawn as fallback.
+- **Refusal flag on fiction.** Quoted dialogue (`"I'm sorry," she whispered`)
+  no longer marks a draft as refused.
+- **Registration status was a substring match** and never noticed a moved
+  folder. Status and `doctor` parse each config and report
+  registered / STALE / missing; `configure` repairs stale paths in place,
+  keeping keys it does not manage (env, enabled, ...).
+- **Routing skill fights.** `configure` overwrote, and `restore` deleted, a
+  `backroom-consult` skill another installer owns. The forge now installs it
+  only where it is missing or its own (marker + known hashes). The shipped
+  skill text is the current bundle-canonical one (automatic consult for depth,
+  caption cross-checks, "the advisor never vetoes the brief").
+- **A server killed mid-request lost the consult** (seen live: an older
+  client without the GPU lock took the text server down during a long
+  generation, and the CLI printed a raw traceback). A consult or image call
+  whose server disappears mid-request now restarts it once under the lock
+  and retries; network errors in the CLI are one log line with exit 1.
+- Images are validated before any GPU swap; a server process that dies on
+  start fails fast with its log tail instead of a 4-minute wait; log handles
+  no longer leak in the long-running MCP process; the logit-bias retry runs
+  only on an HTTP 4xx rejection; `BACKROOM_BASE_URL` pointing at another
+  backend is never auto-started or killed.
+
+Added:
+
+- MCP: protocol negotiation (2024-11-05 … 2025-11-25), server `instructions`
+  so every MCP client is told when to route work here, tool titles and
+  annotations, progress notifications while a model loads or generates,
+  cancellation, `ping` during long calls, `structuredContent` for status,
+  proper parse/unknown-tool errors.
+- Text brain idle sleep: llama-server unloads the weights after 15 idle
+  minutes and reloads on the next request (`BACKROOM_SLEEP_IDLE`, `0` = off).
+- Faster cold loads from slow drives: the text brain reads its weights with
+  plain sequential reads (`--load-mode none`; `BACKROOM_LOAD_MODE` overrides).
+  A 10.5 GB load from a SATA HDD took 175 s instead of timing out; the load
+  wait is now 900 s (`BACKROOM_LOAD_WAIT`), the GPU-lock wait 600 s
+  (`BACKROOM_LOCK_WAIT`).
+- `doctor [--json]`: runtime, model hash, preset bias resolution, ports,
+  VRAM, per-app registration and skill ownership in one pass.
+- `status --json`; `ask` reads the brief from stdin or `--file` and prints
+  `--json`; `test --vision` probes the vision path with a generated image.
+- Images may be given as `file://` URIs or `data:image/...` URLs.
+- `logs/backroom.log`: timestamped forge events and every MCP tool call
+  (tool, outcome, duration), rotated at 1 MB; llama-server logs rotate at 5 MB.
+- `uabs-companion.json` in the registry shape (repo, owner installer,
+  doctor/verify argv); launchers fall back to `py -3` when `python` is not on
+  PATH. CI runs on Python 3.10 and 3.14.
+
 ## 0.1.3 — 2026-12-08
 
 Bundled default jailbreak preset, applied to every consult by default:

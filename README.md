@@ -80,11 +80,16 @@ config it touches:
 
 | App | What gets written |
 |---|---|
-| Hermes (every profile) | `mcp_servers.backroom` + routing skill |
+| Hermes (every profile) | `mcp_servers.backroom` (with a 900 s tool timeout) + routing skill |
 | Claude Code | `mcpServers.backroom` + routing skill |
-| Codex | `[mcp_servers.backroom]` + routing skill |
-| Grok | `[mcp_servers.backroom]` |
+| Codex | `[mcp_servers.backroom]` (with `tool_timeout_sec = 900`) + routing skill |
+| Grok | `[mcp_servers.backroom]` (with `tool_timeout_sec = 900`) |
 | Kimi | `mcpServers.backroom` |
+
+Every MCP client also receives the server's own instructions on when to
+consult it, so apps without the skill (Grok, Kimi) still route sensitive
+work here. The routing skill is written only where no other copy exists:
+a copy installed by another tool is never overwritten or removed.
 
 ### Requirements
 
@@ -103,13 +108,14 @@ config it touches:
 | `python backroom.py install` | Full install: detect GPU, download + verify, serve, register every app, smoke-test |
 | `python backroom.py install --source huihui` / `--quant q4_k_m` | Alternate model build, or force a quant instead of the VRAM pick |
 | `python backroom.py install --dry-run` | Print the install plan; change nothing, download nothing |
-| `python backroom.py ask "brief..." --mode plan` | One-off consult from a terminal (`plan` / `draft` / `revise` / `advice`); `--no-preset` skips the bundled preset |
+| `python backroom.py ask "brief..." --mode plan` | One-off consult from a terminal or a non-MCP agent (`plan` / `draft` / `revise` / `advice`); `-` or a pipe reads the brief from stdin, `--file brief.txt` from a file, `--json` prints the full result, `--no-preset` skips the bundled preset |
 | `python backroom.py bundle` | Stage a self-contained ZIP locally — code, preset, skills, docs, pinned llama.cpp, and the installed model GGUF. `--no-model` = release shape; `--list` previews without writing |
-| `python backroom.py test` | Re-run the live probe suite (add `--quick` to skip the drafting probe) |
+| `python backroom.py test` | Re-run the live probe suite (`--quick` skips the drafting probe, `--vision` adds a vision probe) |
+| `python backroom.py doctor` | Self-check: runtime, model hash, preset bias, ports, VRAM, every app's registration and skill copy (`--json`; exit 1 on FAIL) |
 | `python backroom.py start` / `stop` | Start the text-brain server (127.0.0.1:8081) / stop it and free the VRAM |
 | `python backroom.py start-vision` / `stop-vision` | Start/stop the Hermes-Vision-Forge server (127.0.0.1:8080) |
-| `python backroom.py status` | GPU, footprint estimate, server states, per-app registration |
-| `python backroom.py configure` / `restore` | (Un)register the MCP server + routing skill in every AI app |
+| `python backroom.py status` | GPU, footprint estimate, server states, per-app registration (registered / STALE / missing); `--json` for tools |
+| `python backroom.py configure` / `restore` | (Un)register the MCP server + routing skill in every AI app; `configure` also repairs entries left pointing at a moved folder |
 | `python backroom.py mcp` | The stdio MCP server the apps launch |
 
 Double-click equivalents: `INSTALL.bat`, `START-BACKROOM.bat`,
@@ -159,8 +165,8 @@ model and the pinned llama.cpp included.
 
 | Tool | What it does |
 |---|---|
-| `backroom_consult(prompt, mode, context)` | Ask the local advisor model. Auto-starts the server; first call loads it (~30–60 s). |
-| `backroom_describe_image(image_path, prompt)` | Frank local vision description via Hermes-Vision-Forge. |
+| `backroom_consult(prompt, mode, context)` | Ask the local advisor model. Auto-starts the server; a call that has to load the model takes 30–90 s (longer from a cold, slow disk) and sends progress notifications meanwhile. |
+| `backroom_describe_image(image_path, prompt)` | Frank local vision description via Hermes-Vision-Forge. `image_path` may be an absolute path, a `file://` URI or a `data:image/...` URL. |
 | `backroom_verify_caption(image_path, caption)` | Double-check a caption claim: CORRECT / WRONG / OMITTED. |
 | `backroom_status()` | Server states, model, footprint estimate, free VRAM. |
 | `backroom_stop(target)` | Free VRAM (`text` \| `vision` \| `both`). |
@@ -180,19 +186,47 @@ model and the pinned llama.cpp included.
   the full context window.
 - Text and vision brains can't both fit at full quality, so a call swaps the
   other server down first (`BACKROOM_NO_SWAP=1` turns that into a loud error).
+- Swaps are safe across clients: starting or swapping a brain runs under a
+  cross-process GPU lock, and a swap waits until the other brain has no
+  request in flight instead of killing it mid-generation.
 - Stop logic is port-aware: if a client dies mid-swap and leaves an orphaned
-  server, `stop` kills every PID listening on the port — not just the one in
-  the state file.
+  server, `stop` kills every `llama-server` listening on the port — not just
+  the one in the state file — and never touches a different program that
+  happens to use the port.
+- The text brain sleeps after 15 idle minutes (weights unloaded, VRAM
+  freed) and reloads on the next request. `BACKROOM_SLEEP_IDLE=<seconds>`
+  changes that, `0` turns it off.
+
+### Environment variables
+
+| Variable | Effect |
+|---|---|
+| `BACKROOM_PRESET` | `off` disables the preset; a path swaps in another preset JSON |
+| `BACKROOM_PRESET_OFF=1` | Disable the preset |
+| `BACKROOM_SLEEP_IDLE` | Idle seconds before the text brain unloads (default 900, `0` = never) |
+| `BACKROOM_NO_SWAP=1` | Error instead of swapping the other brain off the GPU |
+| `BACKROOM_NO_AUTOSTART=1` | Never start a server; error if it is down |
+| `BACKROOM_SWAP_WAIT` | Seconds to wait for the other brain to go idle before a swap (default 240) |
+| `BACKROOM_LOAD_WAIT` | Seconds a model load may take (default 900) |
+| `BACKROOM_LOCK_WAIT` | Seconds to wait for the cross-process GPU lock (default 600) |
+| `BACKROOM_LOAD_MODE` | llama-server `--load-mode` for the text brain: `none` (default, plain reads; fastest cold load from slow or network drives), `auto`, `mmap`, `mlock`, `mmap+mlock`, `dio` |
+| `BACKROOM_LOG_FILE` | Where the forge log goes (default `logs/backroom.log`, rotated at 1 MB) |
+| `BACKROOM_BASE_URL` | Use another OpenAI-compatible backend for text (never started or stopped here) |
+| `BACKROOM_VISION_ROOT` | Where Hermes-Vision-Forge lives (default: the sibling folder) |
 
 ## Verification
 
 Two different claims, kept separate:
 
 - **CI-verified on every push** (`.github/workflows/ci.yml`, Windows):
-  compile check, GPU-free unit checks (`tests/check_units.py` — quant
-  picker, VRAM estimates, spawn args, refusal matching, preset loading /
-  bias resolution / bundle entries, per-app config round-trips, MCP
-  handshake against a stub backend), and an install `--dry-run`. CodeQL analyses the Python on push.
+  on Python 3.10 and 3.14: compile check, GPU-free unit checks
+  (`tests/check_units.py` — quant picker, VRAM estimates, spawn args,
+  refusal matching incl. quoted dialogue, single-token bias resolution,
+  config upserts for YAML/TOML/JSON incl. flow-empty and stale entries,
+  skill ownership, GPU leases, image input, offline model verification,
+  and the MCP protocol — negotiation, instructions, progress, streaming,
+  errors — against a stub backend), an install `--dry-run` and a doctor
+  run. CodeQL analyses the Python on push.
 - **Rig-verified at install time** (`python backroom.py test`): the probe
   suite pictured above — sanity arithmetic, a sensitive scene plan, a
   sensitive drafting request, and JSON instruction following — plus a VRAM
@@ -232,9 +266,15 @@ Two different claims, kept separate:
   GPU swap working as designed: a describe/verify call, `start-vision`, or
   the vision forge's logon autostart brings it back. Set
   `BACKROOM_NO_SWAP=1` in the MCP env to make swapping a loud error instead.
-- **Something looks wrong after install.** `python backroom.py restore`
+- **An app stopped finding the tools after you moved the folder.** Run
+  `python backroom.py doctor`: entries pointing at the old path show as
+  STALE, and `python backroom.py configure` repairs them in place.
+- **Something looks wrong after install.** `python backroom.py doctor` names
+  the failing piece; `python backroom.py restore`
   unregisters the MCP server and routing skill from every app (backups of
-  the originals are kept beside each config).
+  the originals are kept beside each config; a skill copy installed by
+  another tool is left alone). Forge events and every MCP tool call are
+  logged to `logs/backroom.log`.
 
 ## Rollback
 

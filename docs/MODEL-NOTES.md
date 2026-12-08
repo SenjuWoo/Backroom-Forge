@@ -59,6 +59,16 @@ Runtime behaviour that keeps it comfortable:
   window (verified in server logs: `n_ctx_slot = 16384, kv_unified = true`),
   so no slot-count tuning is needed — an `-np 1` variant was measured no
   faster under contention and is not used.
+- Cold loads read the GGUF with plain sequential reads (`--load-mode none`,
+  default since 0.2.0; `BACKROOM_LOAD_MODE` overrides). On a SATA HDD the
+  default mmap path page-faulted at ~12 MB/s under contention and a load
+  outran the old 300 s wait; with plain reads the same 10.5 GB Q5_K_M loaded
+  in 175 s (~55-60 MB/s) while another GPU app held ~12 GB of VRAM. Put the
+  forge on an SSD for ~10 s loads. `BACKROOM_LOAD_WAIT` (default 900 s)
+  bounds the wait.
+- The text brain unloads itself after `BACKROOM_SLEEP_IDLE` seconds idle
+  (default 900, llama-server `--sleep-idle-seconds`); the process and port
+  stay up and the next request reloads the weights.
 - Text and vision brains swap automatically per call; generation speed on a
   free 16 GB card was ~40+ tok/s in testing (contention from other GPU apps
   drops this sharply — hence the preflight).

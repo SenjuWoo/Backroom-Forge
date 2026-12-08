@@ -15,14 +15,22 @@ jobs:
   checks:
     runs-on: windows-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.10 = documented minimum, 3.14 = the maintainer rig
+        python-version: ["3.10", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
       - name: Compile entrypoint
-        run: python -m py_compile backroom.py
-      - name: Unit checks (quant picker, VRAM estimates, spawn args, config round-trips, MCP handshake)
+        run: python -m py_compile backroom.py tests/check_units.py
+      - name: Unit checks (bias, config upserts, skills, leases, images, MCP protocol vs stub backend)
         run: python tests/check_units.py
       - name: Dry-run install plan (no downloads, no GPU needed)
         run: python backroom.py install --dry-run
+      - name: Doctor runs on a bare machine (WARN/FAIL expected, must not crash)
+        shell: bash
+        run: python backroom.py doctor --json > doctor.json || true; python -c "import json; d=json.load(open('doctor.json')); assert d['checks'], d"

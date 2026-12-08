@@ -1,2 +1,5 @@
 @echo off
-python "%~dp0backroom.py" %*
+setlocal
+set "BR_PY=python"
+where python >nul 2>nul || set "BR_PY=py -3"
+%BR_PY% "%~dp0backroom.py" %*

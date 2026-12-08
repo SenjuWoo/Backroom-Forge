@@ -2,12 +2,43 @@
   "schema": 1,
   "id": "backroom-forge",
   "entry": {
-    "repository": "local-only (unpublished; see docs/BUNDLE-PROMPT.md)",
-    "install": "INSTALL.bat (python backroom.py install)",
+    "title": "Backroom-Forge (local uncensored advisor MCP)",
+    "repo": "https://github.com/SenjuWoo/Backroom-Forge",
+    "install": {
+      "kind": "owner_installer",
+      "asset": null,
+      "entrypoint": "INSTALL.bat"
+    },
+    "update": {
+      "entrypoint": null,
+      "note": "git pull --ff-only in the checkout (or extract a newer release ZIP over it), then INSTALL.bat / python backroom.py install — downloads resume and the pinned SHA-256 is re-checked only when the files changed"
+    },
+    "doctor": {
+      "entrypoint": ["python", "backroom.py", "status"],
+      "cwd": "."
+    },
+    "verify": {
+      "entrypoint": ["python", "backroom.py", "doctor", "--json"],
+      "cwd": "."
+    },
+    "launchers": ["backroom-forge"],
     "markers": ["backroom.py", "backroom-forge.cmd"],
-    "doctor": ["backroom-forge", "status"],
-    "launchers": ["INSTALL.bat", "START-BACKROOM.bat", "STOP-BACKROOM.bat"],
-    "capabilities": ["backroom-forge", "status"],
-    "platforms": ["windows"]
+    "capabilities": {
+      "cli": "backroom.py",
+      "mcp": true,
+      "skills": ["backroom-consult"],
+      "gui": false
+    },
+    "requires": [
+      "Windows 10/11 x64",
+      "Python 3.10+",
+      "NVIDIA GPU 12 GB+ VRAM (shared with Hermes-Vision-Forge; one brain resident at a time)",
+      "Hermes-Vision-Forge for backroom_describe_image / backroom_verify_caption"
+    ],
+    "platforms": ["windows"],
+    "notes": "Local uncensored advisor: abliterated Qwen3-14B text brain on 127.0.0.1:8081 plus Hermes-Vision-Forge vision on 8080, GPU-swapped under a cross-process lock, exposed as the backroom MCP server (backroom_consult, backroom_describe_image, backroom_verify_caption, backroom_status, backroom_stop) with server instructions so every MCP client routes adult/dark creative work to it. Every consult runs under the bundled presets/backroom-advisor.json preset by default (use_preset=false / BACKROOM_PRESET=off opts out). Release ZIPs carry no weights: the installer downloads and verifies them against pinned SHA-256. The forge installs its backroom-consult skill only where no other copy exists and never overwrites or deletes a copy it did not install.",
+    "launch": [
+      { "name": "backroom-forge", "launcher": "backroom-forge.cmd" }
+    ]
   }
 }

@@ -1,4 +1,6 @@
 @echo off
 cd /d "%~dp0"
-python backroom.py start
+set "PY=python"
+where python >nul 2>nul || set "PY=py -3"
+%PY% backroom.py start
 pause
