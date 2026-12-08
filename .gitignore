@@ -1,0 +1,13 @@
+models/
+.runtime/
+logs/
+tests_out/
+__pycache__/
+*.gguf
+*.backroom-backup-*
+# local development paperwork (kept on the maintainer machine, not published)
+PLAN.md
+STATE.md
+docs/BUNDLE-PROMPT.md
+WORKSPACE_OWNERSHIP.md
+lessons/

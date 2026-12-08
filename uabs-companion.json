@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "backroom-forge",
+  "entry": {
+    "repository": "local-only (unpublished; see docs/BUNDLE-PROMPT.md)",
+    "install": "INSTALL.bat (python backroom.py install)",
+    "markers": ["backroom.py", "backroom-forge.cmd"],
+    "doctor": ["backroom-forge", "status"],
+    "launchers": ["INSTALL.bat", "START-BACKROOM.bat", "STOP-BACKROOM.bat"],
+    "capabilities": ["backroom-forge", "status"],
+    "platforms": ["windows"]
+  }
+}

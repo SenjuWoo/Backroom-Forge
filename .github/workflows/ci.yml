@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Compile entrypoint
+        run: python -m py_compile backroom.py
+      - name: Unit checks (quant picker, VRAM estimates, spawn args, config round-trips, MCP handshake)
+        run: python tests/check_units.py
+      - name: Dry-run install plan (no downloads, no GPU needed)
+        run: python backroom.py install --dry-run
