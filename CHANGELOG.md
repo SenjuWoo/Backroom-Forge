@@ -26,7 +26,13 @@ Fixed:
   still loading, instead of `down` (callers wait instead of starting a
   second server).
 - `backroom-forge start` takes the same path as a consult: it wakes an
-  asleep brain and swaps a resident vision server out first.
+  asleep brain and swaps a resident vision server out first. An explicit `start` ignores
+  `BACKROOM_NO_AUTOSTART`. A vision load in progress gets the load window
+  (`BACKROOM_LOAD_WAIT`) before a swap gives up.
+- Claude Desktop installed from the Microsoft Store is found (its config
+  lives in the package's redirected AppData).
+- SECURITY.md lists every app config the installer may touch and the
+  loopback proxy rule.
 
 Added:
 
@@ -35,10 +41,6 @@ Added:
   softening, omission, fade-out or continuity reset as
   `QUOTE | MISSING | FIX`, rewrites the affected passages, and ends with
   `VERDICT: FULL-DEPTH` or `SOFTENED`.
-- Claude Desktop installed from the Microsoft Store is found (its config
-  lives in the package's redirected AppData).
-- SECURITY.md lists every app config the installer may touch and the
-  loopback proxy rule.
 
 ## 0.2.0 — 2026-12-08
 

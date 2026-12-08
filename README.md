@@ -117,7 +117,7 @@ a copy installed by another tool is never overwritten or removed.
 | `python backroom.py bundle` | Stage a self-contained ZIP locally — code, preset, skills, docs, pinned llama.cpp, and the installed model GGUF. `--no-model` = release shape; `--list` previews without writing |
 | `python backroom.py test` | Re-run the live probe suite (`--quick` skips the drafting probe, `--vision` adds a vision probe) |
 | `python backroom.py doctor` | Self-check: runtime, model hash, preset bias, ports, VRAM, every app's registration and skill copy (`--json`; exit 1 on FAIL) |
-| `python backroom.py start` / `stop` | Start the text-brain server (127.0.0.1:8081) / stop it and free the VRAM |
+| `python backroom.py start` / `stop` | Start the text-brain server (127.0.0.1:8081; wakes an asleep brain, swaps a resident vision server out first, waits for a vision load in progress) / stop it and free the VRAM |
 | `python backroom.py start-vision` / `stop-vision` | Start/stop the Hermes-Vision-Forge server (127.0.0.1:8080) |
 | `python backroom.py status` | GPU, footprint estimate, server states, per-app registration (registered / STALE / missing); `--json` for tools |
 | `python backroom.py configure` / `restore` | (Un)register the MCP server + routing skill in every AI app; `configure` also repairs entries left pointing at a moved folder |

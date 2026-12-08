@@ -498,6 +498,8 @@ try:
     backroom.live_leases = lambda brain: []
     _old_wait = os.environ.get("BACKROOM_SWAP_WAIT")
     os.environ["BACKROOM_SWAP_WAIT"] = "0"
+    _old_load = os.environ.get("BACKROOM_LOAD_WAIT")
+    os.environ["BACKROOM_LOAD_WAIT"] = "0"
     try:
         backroom.wait_brain_idle("vision", backroom.VISION_BASE_URL)
         check("loading: swap refuses to kill a loading server", False)
@@ -508,6 +510,10 @@ try:
             os.environ.pop("BACKROOM_SWAP_WAIT", None)
         else:
             os.environ["BACKROOM_SWAP_WAIT"] = _old_wait
+        if _old_load is None:
+            os.environ.pop("BACKROOM_LOAD_WAIT", None)
+        else:
+            os.environ["BACKROOM_LOAD_WAIT"] = _old_load
 finally:
     for _n, _f in _sv2.items():
         setattr(backroom, _n, _f)

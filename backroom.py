@@ -878,12 +878,19 @@ def live_leases(brain: str) -> int:
 def wait_brain_idle(brain: str, base_url: str, on_wait=None) -> None:
     """Before swapping <brain> down: wait until no lease and no busy slot."""
     limit = _env_int("BACKROOM_SWAP_WAIT", 240)
-    deadline = time.time() + limit
+    t0 = time.time()
     announced = False
     # a loading server (/health 503) is another client's start in flight, e.g.
-    # Hermes-Vision-Forge's own launcher: killing it wastes the whole HDD load
-    while live_leases(brain) or server_busy(base_url) or server_loading(base_url):
-        if time.time() > deadline:
+    # Hermes-Vision-Forge's own launcher: killing it wastes the whole HDD load.
+    # A load gets the load window (cold HDD loads run past the swap window).
+    while True:
+        busy = bool(live_leases(brain)) or server_busy(base_url)
+        loading = not busy and server_loading(base_url)
+        if not (busy or loading):
+            return
+        if loading:
+            limit = max(limit, load_wait_seconds())
+        if time.time() > t0 + limit:
             raise RuntimeError(f"the {brain} brain is still loading or serving another client after "
                                f"{limit}s — not swapping it down mid-request; retry in a moment")
         if not announced:
@@ -3007,6 +3014,8 @@ def main(argv=None) -> int:
         if args.cmd == "start":
             # same path as a consult: wakes an idle-asleep brain, swaps a
             # resident or loading vision server out first, adopts a loading one
+            # an explicit start is not an autostart
+            os.environ.pop("BACKROOM_NO_AUTOSTART", None)
             log(ensure_text())
             return 0
         if args.cmd == "stop":
