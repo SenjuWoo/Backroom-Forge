@@ -86,8 +86,8 @@ Runtime behaviour that keeps it comfortable:
 ## Vision pairing
 
 The text brain is text-only by design. Eyes come from the sibling
-**Hermes-Vision-Forge** (Qwen3-VL-8B build, already installed and proven
-there): `backroom_describe_image` for frank descriptions and
+**Hermes-Vision-Forge** (the sibling vision specialist — whichever model its
+install record names; Qwen3.5-9B since HVF 0.4.0): `backroom_describe_image` for frank descriptions and
 `backroom_verify_caption` to double-check cloud-model captions (WRONG /
 OMITTED verdicts, softened omissions named). This forge never modifies
 Hermes-Vision-Forge — it discovers it as a sibling folder

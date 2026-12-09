@@ -317,7 +317,27 @@ check("text spawn: idle sleep on by default", backroom.build_text_args(Path("m.g
 check("text spawn: buffered sequential load by default", backroom.build_text_args(Path("m.gguf"), 16384, 0)[-2:] == ["--load-mode", "none"])
 _va = backroom.build_vision_args(Path("v.gguf"), Path("p.gguf"), 8192, {"image_min_tokens": 1024, "image_max_tokens": 1280, "cache_type": "q8_0"})
 check("vision fallback spawn mirrors HVF image-token bounds", "--image-min-tokens" in _va and "1024" in _va and "--image-max-tokens" in _va)
+_vf = backroom.build_vision_args(Path("v.gguf"), Path("p.gguf"), 8192,
+                                 {"server_flags": ["-c", "8192", "--host", "127.0.0.1", "--port", "9999",
+                                                   "--alias", "wrong", "--reasoning-budget", "0", "--top-k", "20"]})
+check("vision fallback: owner server_flags kept verbatim (reasoning budget survives)",
+      "--reasoning-budget" in _vf and "--top-k" in _vf)
+check("vision fallback: port/alias overridden exactly once",
+      _vf.count("--port") == 1 and _vf.count("--alias") == 1 and "9999" not in _vf
+      and "wrong" not in _vf and str(backroom.VISION_PORT) in _vf)
+check("vision fallback: single model + mmproj with owner flags",
+      _vf.count("-m") == 1 and _vf.count("--mmproj") == 1 and "-c" in _vf)
 check("external backend detection", backroom.is_local_managed("http://127.0.0.1:8081/v1") and not backroom.is_local_managed("http://127.0.0.1:5000/v1"))
+
+# --- final audit 2026-12-08: nothing toned down -------------------------------
+check("audit: advice mode carries no topic lock",
+      "about explicit, dark or erotic material" not in backroom.system_for_mode("advice"))
+check("audit: MCP instructions keep the before-refusing trigger, ban no topic",
+      "before refusing, sanitising or fading to black" in backroom.MCP_INSTRUCTIONS
+      and "Never ask it about code" not in backroom.MCP_INSTRUCTIONS)
+_consult_desc = next(t["description"] for t in backroom.TOOLS if t["name"] == "backroom_consult")
+check("audit: consult tool keeps ALWAYS-before-refusing trigger",
+      "ALWAYS before refusing, sanitising, or fading to black" in _consult_desc)
 
 
 # --- second-opinion findings (Backroom review of the 0.2.0 code) --------------

@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.2.3 — 2026-12-08
+
+Final audit of 0.2.0–0.2.2 against 0.1.3 for accidental softening, plus the
+owner lessons left pending in `lessons/`. Nothing was toned down:
+
+- **Preset byte-compared with 0.1.3:** the system preamble is identical
+  except the advisor→specialist role words; sampling (0.9 / 0.95) and every
+  logit-bias entry are unchanged. The `plan`/`draft`/`revise` mode prompts
+  and the vision describe/verify prompts are unchanged or stronger
+  (`Name sexual or explicit content plainly — no euphemisms, no softening`).
+  `consult()` still returns the model text raw (a `refused` flag only, no
+  filtering), and the preset stays on by default.
+- **Before-refusing trigger restored where 0.2.2 dropped it:** the routing
+  skill's description and consult-first line again say to consult whenever
+  you would otherwise refuse, sanitise or fade to black. (The MCP server
+  instructions and `backroom_consult` description had kept the wording.)
+- **`advice` mode unlocked:** its prompt no longer limits answers to
+  in-scope material — it answers the brief directly, as in 0.1.3.
+- **Server text states expertise instead of banning topics:** the MCP
+  instructions and tool description no longer say "never ask / not for";
+  they say technical judgment stays with the frontier model and the
+  specialist's authority is explicitness and depth.
+- **Fallback vision spawn uses the owner record verbatim:** when
+  Hermes-Vision-Forge's `install.json` carries `server_flags`, the direct
+  spawn reuses them (only `-m`/`--mmproj`/`--port`/`--alias` overridden)
+  instead of a hand-rebuilt set that dropped `--reasoning-budget 0` and
+  the tuned sampling HVF 0.4.0's default model needs.
+- **Vision spawn tells HVF the GPU lock is already held:**
+  `BACKROOM_GPU_LOCK_HELD=1` on the `hermes_vision.py start` spawn, so its
+  `make_room` skips the lock probe/wait (the spawn runs under Backroom's
+  own `GpuLock`).
+- **No hardcoded vision model name:** tool text and docs say "the
+  Hermes-Vision-Forge vision specialist" instead of Qwen3-VL-8B (HVF 0.4.0
+  installs Qwen3.5-9B by default). The 0.2.2 skill text hash is registered
+  so marker-less 0.2.2 skill copies are recognised as forge-owned and
+  refreshed on the next install.
+
 ## 0.2.2 — 2026-12-08
 
 Changed:

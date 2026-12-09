@@ -61,7 +61,7 @@ shaped by the calling assistant. The wiring is reversible with one
 
 ## A short tour
 
-![How a consult flows: frontier assistants (Hermes, Claude Code, Codex, Grok, Kimi, Gemini CLI, VS Code) call the Backroom MCP server, which routes text consults to the Qwen3-14B specialist on port 8081 (plan, draft, revise, critique) and image checks to Qwen3-VL-8B via Hermes-Vision-Forge on port 8080; one brain is resident at a time, the swap waits for the other's request or load, technical judgment stays with the frontier advisor, and a VRAM preflight runs before every load](docs/presentation/flow.png)
+![How a consult flows: frontier assistants (Hermes, Claude Code, Codex, Grok, Kimi, Gemini CLI, VS Code) call the Backroom MCP server, which routes text consults to the Qwen3-14B specialist on port 8081 (plan, draft, revise, critique) and image checks to the Hermes-Vision-Forge vision specialist on port 8080; one brain is resident at a time, the swap waits for the other's request or load, technical judgment stays with the frontier advisor, and a VRAM preflight runs before every load](docs/presentation/flow.png)
 
 <sub>The consult path. Any frontier assistant calls the MCP server, which runs the text brain or the vision brain on your GPU — swapping as needed, with a VRAM preflight before every load.</sub>
 
@@ -137,7 +137,7 @@ frontier model (Hermes / Claude / Codex / Grok / Kimi)
         │  MCP tool call — before declining sensitive work
         ▼
 backroom.py mcp ──auto-start/swap──▶ llama-server :8081  Qwen3-14B specialist (text)
-        └────────auto-start/swap──▶ llama-server :8080  Qwen3-VL-8B via Hermes-Vision-Forge
+        └────────auto-start/swap──▶ llama-server :8080  vision specialist via Hermes-Vision-Forge
 ```
 
 Both models can't share 16 GB at full quality, so a call swaps the other
