@@ -135,3 +135,35 @@ PACKAGE INSPECTION: pending release build below
 UNRESOLVED: bundle-canonical routing skill sync is the bundle owner's step (forge copies refresh on install; bundle-owned copies are kept foreign by design)
 FINAL: PASS for the wording pass scope; release/package evidence recorded at tag time
 ```
+
+## Verification addendum (0.2.6, 2026-12-09)
+
+A read-only verification pass over the public wording surfaces (module
+docstring, MCP server instructions and tool descriptions, routing skill,
+preset metadata fields, README opening). The requested pattern scan over
+those surfaces returned zero hits, and a manual read found the job
+already stated in plain scope terms, so no surface wording changed.
+Established workflow wording, preset contents, modes, sampling, and the
+GPU lifecycle are unchanged; `tests/check_units.py` is unchanged.
+
+- `python -m py_compile backroom.py tests/check_units.py` -> OK.
+- `python tests/check_units.py` -> 163 passed, 0 failed, exit 0.
+- `python backroom.py install --dry-run` -> exit 0.
+- `python backroom.py configure` -> exit 0 (MCP registrations refreshed
+  in every app found; routing skill copies kept or updated per ownership).
+- `python backroom.py test --quick` -> SMOKE TEST PASSED, exit 0 (3/3;
+  cold load 122.3 s from the HDD, all probes refused=False).
+- `python backroom.py ask ... --mode plan` (warm) -> exit 0, usable plan.
+- `python backroom.py doctor` -> verdict PASS, version 0.2.6 (all
+  registrations present; skill copies present, bundle-owned copies kept
+  by design).
+
+```text
+SCOPE: PASS
+DIFF REVIEW: PASS
+BUILD/COMPILE: PASS
+TESTS/VALIDATORS: PASS
+PACKAGE INSPECTION: recorded at release below
+UNRESOLVED: bundle-canonical routing skill sync is the bundle owner's step (unchanged skill text; forge copies refresh on configure)
+FINAL: PASS for the verification scope
+```

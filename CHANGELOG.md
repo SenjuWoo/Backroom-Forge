@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.6 — 2026-12-09
+
+Verified (no behaviour or wording change):
+
+- A verification pass over the public wording surfaces — the module
+  docstring, the MCP server instructions and tool descriptions, the
+  routing skill, the preset's metadata fields, and the README opening —
+  found the job already stated in plain scope terms (a local
+  explicit-content specialist for adult and dark creative drafting;
+  technical judgment stays with the calling assistant). No clauses
+  needed rephrasing, and the established workflow wording is unchanged.
+- Offline unit checks: 163 passed, 0 failed. Preset contents, modes,
+  sampling, and the GPU lifecycle are untouched.
+
 ## 0.2.5 — 2026-12-09
 
 Changed (wording only; scope, sampling, logit bias and explicit-detail
