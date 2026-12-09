@@ -5,8 +5,8 @@ tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
 Version: 0.2.4
-Commit: 513bbe2f0f0b
-Date: 2026-12-08
+Commit: 35624c14607b
+Date: 2026-12-09
 Assessor: builder session (Claude Opus) with an independent read-only verifier pass (Sonnet) and a second opinion from the local Backroom model — not an outside user
 Verdict: usable-with-gaps
 Bar: Hermes-Vision-Forge (sibling forge, same house standard) for install/robustness/presentation; frontier models themselves for raw writing quality
