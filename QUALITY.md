@@ -4,8 +4,8 @@ How good the current version really is, scored from evidence. "Done" means the
 tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
-Version: 0.2.2
-Commit: d149d5708a3
+Version: 0.2.3
+Commit: 513bbe2f0f0b
 Date: 2026-12-08
 Assessor: builder session (Claude Opus) with an independent read-only verifier pass (Sonnet) and a second opinion from the local Backroom model — not an outside user
 Verdict: usable-with-gaps
