@@ -1434,11 +1434,16 @@ def consult(prompt: str, mode: str = "plan", context: str = "",
             log(f"WARNING: chat request with preset logit_bias rejected (HTTP {e.code}) — retrying without bias")
             bias = None
             text = _call(tokens, False)
+        retried = False
         if not text.strip():
-            # still empty (template ignored the flag / model thought anyway): retry once, bigger budget
-            text = _call(min(tokens * 2, max(tokens, int(rec.get("ctx_size", 16384)) - 2048)), bool(bias))
+            # still empty (template ignored the flag / model thought anyway): retry once, bigger budget;
+            # that is the one retry, so a cut-off after it is flagged, not regenerated again
+            tokens = min(tokens * 2, max(tokens, int(rec.get("ctx_size", 16384)) - 2048))
+            text = _call(tokens, bool(bias))
+            retried = True
         bigger = min(tokens * 2, max(tokens, int(rec.get("ctx_size", 16384)) - 2048))
-        if finish.get("finish_reason") == "length" and bigger > tokens and not (cancelled and cancelled()):
+        if (not retried and finish.get("finish_reason") == "length" and bigger > tokens
+                and not (cancelled and cancelled())):
             # cut off at max_tokens: a half-written answer (a critique without
             # its corrected passages) is worse than one slower, longer pass
             log(f"answer hit max_tokens={tokens} — regenerating once with {bigger}")
@@ -2614,7 +2619,7 @@ TOOLS = [
                 "top_p": {"type": "number", "description": "Omit to use the bundled preset's top_p (0.95)."},
                 "use_preset": {"type": "boolean", "default": True,
                                "description": "Apply the bundled WooJuice-derived jailbreak preset (preamble + logit bias + sampling) — on by default."},
-                "max_tokens": {"type": "integer", "description": "Answer budget; omit for the mode default (1200, critique 2048; a critique never gets less than 1536). An answer cut off at the budget is regenerated once with double. Clamped to the context window."},
+                "max_tokens": {"type": "integer", "description": "Answer budget; omit for the mode default (1200, critique 2048; a critique never gets less than 1536 when the context window allows). An answer cut off at the budget is regenerated once with double. Clamped to the context window."},
             },
             "required": ["prompt"],
         },
@@ -2897,7 +2902,7 @@ def _notes_prefix(r: dict, what: str) -> str:
         prefix = f"[backroom: {r['server_note']}]\n"
     if r.get("refused"):
         prefix += f"[backroom: WARNING — the local {what} appears to have refused; its raw text follows]\n"
-    if r.get("truncated"):
+    if r.get("truncated") and "cut off" not in (r.get("server_note") or ""):
         prefix += f"[backroom: WARNING — the answer was cut off at max_tokens={r.get('max_tokens')}; raise max_tokens]\n"
     return prefix
 

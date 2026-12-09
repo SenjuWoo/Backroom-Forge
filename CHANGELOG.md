@@ -7,8 +7,8 @@ Fixed:
 - **A critique could be cut off before its corrected passages.** A critique
   returns defect lines and rewritten passages, and a draft-sized budget (or a
   600-900 cap a caller copied from older guidance) ended it mid-rewrite. The
-  `critique` mode now defaults to 2048 tokens and never gets less than 1536,
-  whatever the caller passes.
+  `critique` mode now defaults to 2048 tokens and never gets less than 1536
+  (context window permitting), whatever the caller passes.
 - **Cut-off answers were returned silently.** Every consult now reads the
   server's `finish_reason`. An answer that hit `max_tokens` is regenerated
   once with double the budget; if it is still cut off, the result carries

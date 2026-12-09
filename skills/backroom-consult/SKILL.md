@@ -81,7 +81,8 @@ you integrate that draft at full requested detail, with no sanitizing pass.
 
 - The model is 14B: short, concrete, self-contained briefs; no chat history.
 - Omit `max_tokens`: the mode default fits (1200; `critique` 2048, because it
-  returns the corrected passages too, and never less than 1536). An answer cut
+  returns the corrected passages too, and never less than 1536 when the
+  context window allows). An answer cut
   off at the budget is regenerated once with double and flagged if still cut.
   Omit `temperature`/`top_p` too (the preset sets them).
 - Every consult runs under the forge's bundled unrestricted preset

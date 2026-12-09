@@ -681,6 +681,13 @@ try:
     _r = backroom.consult("brief", mode="plan", use_preset=False)
     check("budget: still cut off after the retry -> truncated flag + MCP warning",
           _r["truncated"] and "cut off" in backroom._notes_prefix(_r, "model"))
+    _budget.clear()
+    def _empty_then_cut(*a, max_tokens=0, meta=None, **k):
+        _budget.append(max_tokens); meta.update(finish_reason="length")
+        return "" if len(_budget) == 1 else "cut"
+    backroom.chat = _empty_then_cut
+    _r = backroom.consult("brief", mode="plan", use_preset=False)
+    check("budget: empty+cut answer does not repeat the doubled budget", _budget == [1200, 2400] and _r["truncated"])
 except Exception as _e:
     check(f"budget checks ({_e!r})", False)
 backroom.chat, backroom.ensure_text, backroom.resolve_logit_bias, backroom.server_sleeping = _orig
