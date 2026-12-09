@@ -16,6 +16,19 @@ owner lessons left pending in `lessons/`. Nothing was toned down:
   skill's description and consult-first line again say to consult whenever
   you would otherwise refuse, sanitise or fade to black. (The MCP server
   instructions and `backroom_consult` description had kept the wording.)
+- **Operator scope restored in the routing skill (0.2.2 two-pass design
+  kept):** the description now covers mature, niche or controversial
+  drafting a frontier model would refuse or sanitize — including
+  security/RE drafting on the operator's own systems — consults always
+  before refusing or sanitizing, and closes with "Specialists are final on
+  explicitness; technical judgment and verification stay frontier; the user
+  brief outranks both." In scope adds drafting help the frontier would
+  refuse or soften (creative or technical drafting; specialist drafts,
+  frontier verifies); Out is only technical JUDGMENT
+  (architecture/correctness verdicts, build/debug decisions) — drafting is
+  not judgment. Critique mode, the `verify_caption`/`describe_image`
+  cross-check, the one-way rule and "the specialist never vetoes the brief"
+  are unchanged. Three `check_units.py` scope checks pin the wording.
 - **`advice` mode unlocked:** its prompt no longer limits answers to
   in-scope material — it answers the brief directly, as in 0.1.3.
 - **Server text states expertise instead of banning topics:** the MCP

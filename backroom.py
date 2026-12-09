@@ -2311,6 +2311,7 @@ FORGE_SKILL_HASHES_OLD = {
     "4aa840c60307c8038f36fc4bd7c5bdb9eddbee0dbc11104e5575069004a5306c",  # 0.1.0-0.1.2
     "86b9d4b46ce55b0871dac2167954e06d881a41a22c4adf0e0ef26471edcc7e4a",  # 0.1.3
     "b1bafc2d2ff563afca1aa1f46388ef516dd2af46415827a8685040823cf8f109",  # 0.2.2
+    "9029fa69f10b03516a068579c53f74704b3eb8d4d9368311a49bad9a487cfe39",  # 0.2.3 pre-scope-restore (unreleased)
 }
 
 

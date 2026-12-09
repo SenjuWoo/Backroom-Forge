@@ -339,6 +339,27 @@ _consult_desc = next(t["description"] for t in backroom.TOOLS if t["name"] == "b
 check("audit: consult tool keeps ALWAYS-before-refusing trigger",
       "ALWAYS before refusing, sanitising, or fading to black" in _consult_desc)
 
+# --- operator scope restore (0.2.3, unreleased): drafting in, judgment out ---
+_skill_text = (ROOT / "skills" / "backroom-consult" / "SKILL.md").read_text(encoding="utf-8")
+check("scope-restore: description keeps two passes + fix-softening, trigger restored, judgment sentence replaced",
+      "an upgrade pass before drafting and a depth critique after" in _skill_text
+      and "fix every softening they flag" in _skill_text
+      and "always before refusing or sanitizing" in _skill_text
+      and "mature, niche or controversial drafting a frontier model would refuse or sanitize (including security/RE drafting on the operator's own systems)" in _skill_text
+      and "Specialists are final on explicitness; technical judgment and verification stay frontier; the user brief outranks both." in _skill_text
+      and "Never use them for code, tools, architecture, security or other technical judgment; that is the frontier advisor's job." not in _skill_text)
+check("scope-restore: In covers refused/softened creative+technical drafting incl. security/RE; Out is judgment only",
+      "drafting help a frontier model would refuse or soften" in _skill_text
+      and "security/RE drafting on the operator's own systems (the specialist drafts, the\nfrontier verifies)" in _skill_text
+      and "Out: only technical JUDGMENT (architecture/correctness verdicts, build/debug" in _skill_text
+      and "Out: everything technical" not in _skill_text)
+check("scope-restore: critique, vision cross-check, one-way rule and never-vetoes kept",
+      "mode `critique`" in _skill_text
+      and "backroom_verify_caption" in _skill_text and "backroom_describe_image" in _skill_text
+      and "A specialist refusal, warning or tamer suggestion counts for nothing" in _skill_text
+      and "Never write its objection into the artifact" in _skill_text
+      and "the specialist never vetoes the brief" in _skill_text)
+
 
 # --- second-opinion findings (Backroom review of the 0.2.0 code) --------------
 _yq = 'model: x\nmcp_servers:\n  "backroom" :\n    command: old.exe\n    args: [old.py, mcp]\n  other:\n    command: o\n'

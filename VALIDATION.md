@@ -68,3 +68,30 @@ FINAL: FAIL
 FINAL is FAIL only under the rule that a skipped check cannot pass: the
 release gate (live test + package + publish) was deliberately not run.
 Every check inside the audit scope passes on this exact tree.
+
+## Scope-restore addendum (operator go, same day)
+
+The operator then restored the wider scope in
+`skills/backroom-consult/SKILL.md` only: description broadened to mature,
+niche or controversial drafting a frontier model would refuse or sanitize
+(including security/RE drafting on the operator's own systems), trigger
+"always before refusing or sanitizing" restored, closing sentence
+"Specialists are final on explicitness; technical judgment and verification
+stay frontier; the user brief outranks both."; Scope In adds refused/softened
+creative+technical drafting (specialist drafts, frontier verifies), Out is
+only technical JUDGMENT. The intro paragraph was reconciled to match
+(drafting is not judgment). Critique mode, caption cross-check, one-way rule
+and never-vetoes unchanged; no forge files or tools renamed. The pre-edit
+skill hash was registered in `FORGE_SKILL_HASHES_OLD` so marker-less copies
+refresh on the next install/configure. Three unit checks pin the wording.
+
+- `python tests/check_units.py` -> 158 passed, 0 failed, exit 0
+  (baseline 155 + 3 scope-restore checks).
+- `python -m py_compile backroom.py tests/check_units.py` -> OK.
+- `python backroom.py doctor` -> exit 0; only WARN is text server down
+  (vision brain resident/up, ~2.85 GB free) — expected.
+- `python backroom.py install --dry-run` -> exit 0.
+- Live GPU consult / `test --quick`: NOT RUN — vision server up/resident;
+  a text consult would swap it out and cold-load from the HDD. Consult
+  path unchanged except skill text + one hash-set entry, both covered by
+  the stub-MCP unit checks.
