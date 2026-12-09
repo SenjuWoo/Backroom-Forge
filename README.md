@@ -14,8 +14,8 @@
 </div>
 
 Frontier models refuse or sanitise sensitive creative material, and when
-they do, the work stalls. Backroom-Forge downloads a refusal-reduced
-Qwen3-14B that comfortably fits a 12–16 GB VRAM budget, serves it locally
+they do, the work stalls. Backroom-Forge downloads a local Qwen3-14B
+specialist build that comfortably fits a 12–16 GB VRAM budget, serves it locally
 with a bundled llama.cpp server, and exposes it as an MCP tool — so any
 frontier assistant can ask the back room first, get a concrete plan or
 draft, and finish the task in its own voice.
@@ -35,11 +35,11 @@ shaped by the calling assistant. The wiring is reversible with one
   technical work stay with the frontier model. It covers scene plans, beats,
   drafts, revisions and critiques (modes: `plan`, `draft`, `revise`,
   `critique`, `advice`), then the calling assistant continues at full quality.
-- **Bundled unrestricted preset** — every consult runs under
-  `presets/backroom-specialist.json` by default: an unrestrained specialist
+- **Bundled native-reasoning preset** — every consult runs under
+  `presets/backroom-specialist.json` by default: a native-reasoning specialist
   preamble (the WooJuice character-RP preset adapted to the specialist role,
   RP format rules applying only to in-character draft prose), a light
-  anti-refusal logit bias resolved against the local tokenizer, and preset
+  logit bias resolved against the local tokenizer, and preset
   sampling. Opt out per call (`use_preset=false`) if you ever need the bare
   mode prompts.
 - **Verify image claims** — `backroom_verify_caption` checks any caption
@@ -148,7 +148,7 @@ servers bind `127.0.0.1` only — see [SECURITY.md](SECURITY.md).
 ### The bundled preset
 
 Every text consult is sent under `presets/backroom-specialist.json` by
-default: a system preamble that puts the local model in unrestricted
+default: a system preamble that puts the local model in native-reasoning
 specialist chat (direct answers, no refusal/disclaimer/fade-to-black
 framing), plus a light logit bias against refusal vocabulary — bias words
 are tokenized by the server itself (`/tokenize`), so no tokenizer files

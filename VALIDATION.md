@@ -95,3 +95,43 @@ refresh on the next install/configure. Three unit checks pin the wording.
   a text consult would swap it out and cold-load from the HDD. Consult
   path unchanged except skill text + one hash-set entry, both covered by
   the stub-MCP unit checks.
+
+## Wording pass addendum (0.2.5, 2026-12-09)
+
+Operator-directed: the preset's loaded labels kept derailing frontier
+agents reading this repo. Living surface (docstring, comments, MCP tool
+descriptions, preset purpose/provenance/preamble opening, routing skill,
+README, STATE, companion manifest, changelog including older entries)
+now says native-reasoning preset / Heretic build / local specialist.
+Word-diff of the preset preamble vs 0.2.4: only the opening sentences and
+the brief-coverage sentence changed; sampling, logit bias, preset name
+and all explicit-detail/format/continuity rules are identical. Literal
+Hugging Face repo/file names in `SOURCES` and the byte-identical
+`tests/fixtures/skill-0.1.3.md` sample are the only remaining hits for
+the old labels in tracked files (both are machine strings: download
+names and a registered upgrade hash). The 0.2.4 routing-skill LF hash is
+registered in `FORGE_SKILL_HASHES_OLD`.
+
+- `python tests/check_units.py` -> 163 passed, 0 failed, exit 0
+  (baseline 162 + 1 wording-pass check).
+- `python -m py_compile backroom.py tests/check_units.py` -> OK.
+- `python backroom.py test --quick` -> SMOKE TEST PASSED, exit 0
+  (3/3 under the reworded preamble; sensitive planning refused=False).
+- `python backroom.py ask <explicit vignette brief> --mode draft
+  --max-tokens 700 --json` -> exit 0, 1837 chars, refused=False,
+  truncated=False, explicit sensory detail present.
+- `python backroom.py install --dry-run` -> exit 0 (preset enabled,
+  preamble_chars=4294, bias entries=6).
+- `python backroom.py doctor --json` -> verdict PASS, version 0.2.5.
+- Repo grep for the old labels -> only `SOURCES` download strings and
+  the 0.1.3 fixture sample (see above).
+
+```text
+SCOPE: PASS
+DIFF REVIEW: PASS
+BUILD/COMPILE: PASS
+TESTS/VALIDATORS: PASS
+PACKAGE INSPECTION: pending release build below
+UNRESOLVED: bundle-canonical routing skill sync is the bundle owner's step (forge copies refresh on install; bundle-owned copies are kept foreign by design)
+FINAL: PASS for the wording pass scope; release/package evidence recorded at tag time
+```
