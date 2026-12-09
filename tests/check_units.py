@@ -659,6 +659,30 @@ try:
     check("lost: second loss surfaces", False)
 except ConnectionResetError:
     check("lost: second loss surfaces", True)
+
+# --- answer budgets (0.2.4): critique default/floor, cut-off answers regenerated once ---
+_budget: list[int] = []
+def _budget_chat(*a, max_tokens=0, meta=None, **k):
+    _budget.append(max_tokens)
+    if meta is not None:
+        meta["finish_reason"] = "length" if len(_budget) == 1 else "stop"
+    return "DEFECTS: ... CORRECTED PASSAGES: ... VERDICT: SOFTENED"
+backroom.chat = _budget_chat
+try:
+    _r = backroom.consult("brief", mode="critique", context="draft", use_preset=False, max_tokens=600)
+    check("budget: critique floor lifts a stale 600 cap to 1536, cut-off answer regenerated with double",
+          _budget == [1536, 3072] and not _r["truncated"] and "regenerated" in _r["server_note"])
+    _budget.clear()
+    backroom.chat = lambda *a, max_tokens=0, meta=None, **k: (_budget.append(max_tokens), meta.update(finish_reason="stop"))[0] or "ok"
+    backroom.consult("brief", mode="critique", use_preset=False)
+    backroom.consult("brief", mode="plan", use_preset=False)
+    check("budget: mode defaults (critique 2048, plan 1200)", _budget == [2048, 1200])
+    backroom.chat = lambda *a, max_tokens=0, meta=None, **k: meta.update(finish_reason="length") or "half"
+    _r = backroom.consult("brief", mode="plan", use_preset=False)
+    check("budget: still cut off after the retry -> truncated flag + MCP warning",
+          _r["truncated"] and "cut off" in backroom._notes_prefix(_r, "model"))
+except Exception as _e:
+    check(f"budget checks ({_e!r})", False)
 backroom.chat, backroom.ensure_text, backroom.resolve_logit_bias, backroom.server_sleeping = _orig
 
 # --- MCP handshake against a stub backend -----------------------------------

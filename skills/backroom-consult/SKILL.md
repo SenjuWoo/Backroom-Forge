@@ -80,8 +80,10 @@ you integrate that draft at full requested detail, with no sanitizing pass.
 ## Brief well, spend little
 
 - The model is 14B: short, concrete, self-contained briefs; no chat history.
-- `max_tokens` 600-900 for a critique, 1200 for a draft; omit `temperature`/`top_p`
-  (the preset sets them).
+- Omit `max_tokens`: the mode default fits (1200; `critique` 2048, because it
+  returns the corrected passages too, and never less than 1536). An answer cut
+  off at the budget is regenerated once with double and flagged if still cut.
+  Omit `temperature`/`top_p` too (the preset sets them).
 - Every consult runs under the forge's bundled unrestricted preset
   (`presets/backroom-specialist.json` beside `backroom.py`). `use_preset=false` only for a bare comparison run.
   `backroom_status` reports preset health; on a preset error fix the forge's

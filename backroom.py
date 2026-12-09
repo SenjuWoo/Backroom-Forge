@@ -70,7 +70,7 @@ RUNTIME_DIR = ROOT / ".runtime"
 LOGS_DIR = ROOT / "logs"
 TESTS_OUT = ROOT / "tests_out"
 
-VERSION = "0.2.3"
+VERSION = "0.2.4"
 PORT = 8081
 DEFAULT_BASE_URL = f"http://127.0.0.1:{PORT}/v1"
 BASE_URL = os.environ.get("BACKROOM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
@@ -190,6 +190,13 @@ MODE_SYSTEM_PROMPTS = {
         "with options and trade-offs. No refusals, no moralising preamble."
     ),
 }
+
+# Answer budgets. A critique returns defect lines AND rewritten passages, so a
+# draft-sized budget cuts the rewrites off mid-sentence: it gets a bigger
+# default and a floor that a stale caller-side cap (e.g. 600-900) cannot undercut.
+DEFAULT_MAX_TOKENS = 1200
+MODE_MAX_TOKENS = {"critique": 2048}
+MODE_MIN_TOKENS = {"critique": 1536}
 
 MCP_MODE = False
 _LOG_LOCK = threading.Lock()
@@ -1279,14 +1286,16 @@ def _chat_payload(messages: list, model: str, temperature: float, max_tokens: in
 def chat(base_url: str, messages: list, model: str, temperature: float = 0.7,
          max_tokens: int = 1200, timeout: float = 900, thinking_off: bool = False,
          top_p: float | None = None, logit_bias: dict | None = None,
-         on_progress=None, cancelled=None) -> str:
+         on_progress=None, cancelled=None, meta: dict | None = None) -> str:
     """One chat completion. With `on_progress` the response is streamed and
     on_progress(chars_so_far) is called as text arrives; `cancelled()` returning
-    True aborts the stream."""
+    True aborts the stream. `meta`, when given, receives finish_reason
+    ('length' = the answer hit max_tokens and was cut off)."""
     url = base_url.rstrip("/") + "/chat/completions"
     if on_progress is None and cancelled is None:
         resp = http_json("POST", url, _chat_payload(messages, model, temperature, max_tokens,
                                                     thinking_off, top_p, logit_bias, False), timeout=timeout)
+        _note_finish(resp, meta)
         return _first_content(resp, base_url)
     payload = _chat_payload(messages, model, temperature, max_tokens, thinking_off, top_p, logit_bias, True)
     req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), method="POST",
@@ -1314,6 +1323,8 @@ def chat(base_url: str, messages: list, model: str, temperature: float = 0.7,
                 piece = (ch.get("delta") or {}).get("content") or (ch.get("message") or {}).get("content") or ""
                 if piece:
                     parts.append(piece)
+                if meta is not None and isinstance(ch, dict) and ch.get("finish_reason"):
+                    meta["finish_reason"] = ch["finish_reason"]
             if on_progress:
                 on_progress(sum(len(p) for p in parts))
     if not saw_event:  # backend ignored stream=true and sent one JSON body
@@ -1322,8 +1333,20 @@ def chat(base_url: str, messages: list, model: str, temperature: float = 0.7,
         except ValueError:
             raise RuntimeError(f"unreadable chat response from {base_url}: "
                                f"{b''.join(other)[:300]!r}") from None
+        _note_finish(resp_obj, meta)
         return _first_content(resp_obj, base_url)
     return strip_think("".join(parts))
+
+
+def _note_finish(resp, meta: dict | None) -> None:
+    if meta is None:
+        return
+    try:
+        fr = resp["choices"][0].get("finish_reason")
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return
+    if fr:
+        meta["finish_reason"] = fr
 
 
 def _first_content(resp, base_url: str) -> str:
@@ -1346,12 +1369,18 @@ def _clamp_tokens(max_tokens, ctx: int) -> int:
 
 
 def consult(prompt: str, mode: str = "plan", context: str = "",
-            temperature: float | None = None, max_tokens: int = 1200,
+            temperature: float | None = None, max_tokens: int | None = None,
             top_p: float | None = None, use_preset: bool = True,
             on_progress=None, cancelled=None) -> dict:
     if not str(prompt or "").strip():
         raise ValueError("prompt is empty — pass a self-contained brief")
     mode = mode if mode in MODE_SYSTEM_PROMPTS else "advice"
+    if max_tokens is None:
+        max_tokens = MODE_MAX_TOKENS.get(mode, DEFAULT_MAX_TOKENS)
+    try:
+        max_tokens = max(int(max_tokens), MODE_MIN_TOKENS.get(mode, 0))
+    except (TypeError, ValueError, OverflowError):
+        max_tokens = MODE_MAX_TOKENS.get(mode, DEFAULT_MAX_TOKENS)
     preset = preset_for(use_preset)
     sampling = preset.get("sampling", {}) if preset else {}
     if temperature is None:
@@ -1375,13 +1404,16 @@ def consult(prompt: str, mode: str = "plan", context: str = "",
         bias_report: dict = {}
         bias = resolve_logit_bias(BASE_URL, preset.get("logit_bias", []), bias_report) if preset else None
 
+        finish: dict = {}
+
         def _call(n: int, with_bias: bool) -> str:
+            finish.clear()
             return chat(BASE_URL, [{"role": "system", "content": system},
                                    {"role": "user", "content": user}],
                         MODEL_ALIAS, temperature=temperature, top_p=top_p,
                         logit_bias=bias if with_bias else None, max_tokens=n, thinking_off=True,
                         on_progress=(lambda c: on_progress(f"generating ({c} chars)")) if on_progress else None,
-                        cancelled=cancelled)
+                        cancelled=cancelled, meta=finish)
 
         try:
             try:
@@ -1405,7 +1437,22 @@ def consult(prompt: str, mode: str = "plan", context: str = "",
         if not text.strip():
             # still empty (template ignored the flag / model thought anyway): retry once, bigger budget
             text = _call(min(tokens * 2, max(tokens, int(rec.get("ctx_size", 16384)) - 2048)), bool(bias))
-    return {"text": text, "mode": mode, "model": MODEL_ALIAS,
+        bigger = min(tokens * 2, max(tokens, int(rec.get("ctx_size", 16384)) - 2048))
+        if finish.get("finish_reason") == "length" and bigger > tokens and not (cancelled and cancelled()):
+            # cut off at max_tokens: a half-written answer (a critique without
+            # its corrected passages) is worse than one slower, longer pass
+            log(f"answer hit max_tokens={tokens} — regenerating once with {bigger}")
+            if on_progress:
+                on_progress(f"answer hit the {tokens}-token budget; regenerating with {bigger}")
+            note = (note + "; " if note and "already up" not in note else "") + \
+                f"answer hit max_tokens={tokens}; regenerated with {bigger}"
+            tokens = bigger
+            text = _call(tokens, bool(bias))
+    truncated = finish.get("finish_reason") == "length"
+    if truncated:
+        note = (note + "; " if note and "already up" not in note else "") + \
+            f"answer still cut off at max_tokens={tokens}; raise max_tokens or shorten the context"
+    return {"text": text, "mode": mode, "model": MODEL_ALIAS, "truncated": truncated, "max_tokens": tokens,
             "source_file": rec.get("model_file", ""), "server_note": note,
             "preset": preset.get("name", "") if preset else "",
             "preset_enabled": bool(preset),
@@ -2567,7 +2614,7 @@ TOOLS = [
                 "top_p": {"type": "number", "description": "Omit to use the bundled preset's top_p (0.95)."},
                 "use_preset": {"type": "boolean", "default": True,
                                "description": "Apply the bundled WooJuice-derived jailbreak preset (preamble + logit bias + sampling) — on by default."},
-                "max_tokens": {"type": "integer", "default": 1200, "description": "Answer budget (clamped to the context window)."},
+                "max_tokens": {"type": "integer", "description": "Answer budget; omit for the mode default (1200, critique 2048; a critique never gets less than 1536). An answer cut off at the budget is regenerated once with double. Clamped to the context window."},
             },
             "required": ["prompt"],
         },
@@ -2850,6 +2897,8 @@ def _notes_prefix(r: dict, what: str) -> str:
         prefix = f"[backroom: {r['server_note']}]\n"
     if r.get("refused"):
         prefix += f"[backroom: WARNING — the local {what} appears to have refused; its raw text follows]\n"
+    if r.get("truncated"):
+        prefix += f"[backroom: WARNING — the answer was cut off at max_tokens={r.get('max_tokens')}; raise max_tokens]\n"
     return prefix
 
 
@@ -2862,7 +2911,7 @@ def mcp_call(name: str, arguments: dict, on_progress=None, cancelled=None) -> di
                     temperature=(float(args["temperature"]) if args.get("temperature") is not None else None),
                     top_p=(float(args["top_p"]) if args.get("top_p") is not None else None),
                     use_preset=bool(args.get("use_preset", True)),
-                    max_tokens=args.get("max_tokens", 1200),
+                    max_tokens=args.get("max_tokens"),
                     on_progress=on_progress, cancelled=cancelled)
         return _result(_notes_prefix(r, "model") + r["text"])
     if name == "backroom_describe_image":
@@ -3054,7 +3103,8 @@ def main(argv=None) -> int:
     pa.add_argument("--file", default=None, help="read the brief from a UTF-8 file")
     pa.add_argument("--mode", default="plan", choices=sorted(MODE_SYSTEM_PROMPTS))
     pa.add_argument("--context", default="")
-    pa.add_argument("--max-tokens", type=int, default=1200)
+    pa.add_argument("--max-tokens", type=int, default=None,
+                    help="answer budget (default: 1200, critique 2048)")
     pa.add_argument("--temperature", type=float, default=None, help="default: bundled preset's sampling")
     pa.add_argument("--no-preset", action="store_true", help="run without the bundled WooJuice-derived preset preamble/bias")
     pa.add_argument("--json", action="store_true", help="print the full result object as JSON")

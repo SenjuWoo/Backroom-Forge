@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.4 — 2026-12-09
+
+Fixed:
+
+- **A critique could be cut off before its corrected passages.** A critique
+  returns defect lines and rewritten passages, and a draft-sized budget (or a
+  600-900 cap a caller copied from older guidance) ended it mid-rewrite. The
+  `critique` mode now defaults to 2048 tokens and never gets less than 1536,
+  whatever the caller passes.
+- **Cut-off answers were returned silently.** Every consult now reads the
+  server's `finish_reason`. An answer that hit `max_tokens` is regenerated
+  once with double the budget; if it is still cut off, the result carries
+  `truncated: true` and the MCP reply starts with a warning. Verified live on
+  both the plain and the streaming (MCP) path.
+- `max_tokens` is optional everywhere (MCP, CLI `--max-tokens`): omitted, the
+  mode default applies (1200, critique 2048). The routing skill now says to
+  omit it.
+
 ## 0.2.3 — 2026-12-08
 
 Final audit of 0.2.0–0.2.2 against 0.1.3 for accidental softening, plus the
