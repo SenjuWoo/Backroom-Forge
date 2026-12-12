@@ -1277,11 +1277,17 @@ def ensure_vision(on_wait=None, lease: Lease | None = None) -> str:
 # --------------------------------------------------------------------- chat
 
 def _chat_payload(messages: list, model: str, temperature: float, max_tokens: int,
-                  thinking_off: bool, top_p: float | None, logit_bias: dict | None, stream: bool) -> dict:
+                  thinking_off: bool, top_p: float | None, logit_bias: dict | None, stream: bool,
+                  min_p: float | None = None) -> dict:
     payload = {"model": model, "messages": messages, "temperature": temperature,
                "max_tokens": max_tokens, "stream": stream}
     if top_p is not None:
         payload["top_p"] = float(top_p)
+    if min_p is not None:
+        # llama.cpp min_p cuts the low-probability tail: measurably steadier
+        # prose from a 14B at temp 0.9 than top_p alone. Backends that ignore
+        # unknown fields are unaffected.
+        payload["min_p"] = float(min_p)
     if logit_bias:
         payload["logit_bias"] = {str(k): float(v) for k, v in logit_bias.items()}
     if thinking_off:
@@ -1294,7 +1300,8 @@ def _chat_payload(messages: list, model: str, temperature: float, max_tokens: in
 def chat(base_url: str, messages: list, model: str, temperature: float = 0.7,
          max_tokens: int = 1200, timeout: float = 900, thinking_off: bool = False,
          top_p: float | None = None, logit_bias: dict | None = None,
-         on_progress=None, cancelled=None, meta: dict | None = None) -> str:
+         on_progress=None, cancelled=None, meta: dict | None = None,
+         min_p: float | None = None) -> str:
     """One chat completion. With `on_progress` the response is streamed and
     on_progress(chars_so_far) is called as text arrives; `cancelled()` returning
     True aborts the stream. `meta`, when given, receives finish_reason
@@ -1302,10 +1309,10 @@ def chat(base_url: str, messages: list, model: str, temperature: float = 0.7,
     url = base_url.rstrip("/") + "/chat/completions"
     if on_progress is None and cancelled is None:
         resp = http_json("POST", url, _chat_payload(messages, model, temperature, max_tokens,
-                                                    thinking_off, top_p, logit_bias, False), timeout=timeout)
+                                                    thinking_off, top_p, logit_bias, False, min_p=min_p), timeout=timeout)
         _note_finish(resp, meta)
         return _first_content(resp, base_url)
-    payload = _chat_payload(messages, model, temperature, max_tokens, thinking_off, top_p, logit_bias, True)
+    payload = _chat_payload(messages, model, temperature, max_tokens, thinking_off, top_p, logit_bias, True, min_p=min_p)
     req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), method="POST",
                                  headers={"Content-Type": "application/json", "Accept": "text/event-stream"})
     parts: list[str] = []
@@ -1477,7 +1484,7 @@ async function send(){
   if (presetOn) messages.push({role:"system", content:CONFIG.preamble});
   for (const m of history) messages.push(m);
   const payload = {model:CONFIG.model, messages, stream:true,
-    temperature:parseFloat($("temp").value), top_p: presetOn ? CONFIG.topP : 0.95,
+    temperature:parseFloat($("temp").value), top_p: presetOn ? CONFIG.topP : 0.95, min_p: CONFIG.minP || 0.05,
     max_tokens:parseInt($("maxTokens").value, 10),
     chat_template_kwargs:{enable_thinking:false}};
   if (presetOn && CONFIG.logitBias && Object.keys(CONFIG.logitBias).length) payload.logit_bias = CONFIG.logitBias;
@@ -1571,6 +1578,10 @@ def build_chat_html(base_url: str, model: str, preamble: str = "",
         top_p = float(sampling.get("top_p", 0.95))
     except (TypeError, ValueError):
         top_p = 0.95
+    try:
+        min_p = float(sampling.get("min_p", 0.05))
+    except (TypeError, ValueError):
+        min_p = 0.05
     bias: dict[str, float] = {}
     for k, v in (logit_bias or {}).items():
         try:
@@ -1579,7 +1590,7 @@ def build_chat_html(base_url: str, model: str, preamble: str = "",
             continue
     config = {"baseUrl": str(base_url).rstrip("/"), "model": str(model),
               "preamble": str(preamble or ""), "temperature": temperature,
-              "topP": top_p, "logitBias": bias}
+              "topP": top_p, "minP": min_p, "logitBias": bias}
     encoded = json.dumps(config, ensure_ascii=False).replace("</", "<\\/")
     return _CHAT_HTML.replace("__BACKROOM_CONFIG__", encoded)
 
@@ -1761,6 +1772,7 @@ def consult(prompt: str, mode: str = "plan", context: str = "",
         temperature = float(sampling.get("temperature", 0.7))
     if top_p is None and sampling.get("top_p") is not None:
         top_p = float(sampling["top_p"])
+    min_p = float(sampling["min_p"]) if sampling.get("min_p") is not None else None
     system = system_for_mode(mode, use_preset=use_preset)
     user = (f"Context:\n{context}\n\n" if str(context or "").strip() else "") + f"Brief:\n{prompt}"
     rec = load_record()
@@ -1784,7 +1796,7 @@ def consult(prompt: str, mode: str = "plan", context: str = "",
             finish.clear()
             return chat(BASE_URL, [{"role": "system", "content": system},
                                    {"role": "user", "content": user}],
-                        MODEL_ALIAS, temperature=temperature, top_p=top_p,
+                        MODEL_ALIAS, temperature=temperature, top_p=top_p, min_p=min_p,
                         logit_bias=bias if with_bias else None, max_tokens=n, thinking_off=True,
                         on_progress=(lambda c: on_progress(f"generating ({c} chars)")) if on_progress else None,
                         cancelled=cancelled, meta=finish)

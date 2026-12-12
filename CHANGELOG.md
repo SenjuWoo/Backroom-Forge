@@ -15,6 +15,11 @@ model). No extra server beyond that tiny loopback page server — the page
 talks straight to the loopback API. This closes the "the website says File Not
 Found" trap: `127.0.0.1:8081` is API-only, and the launcher/docs now say
 so. `start`/`stop`, the MCP surface, and the GPU lifecycle are unchanged.
+The bundled preset was converted at the same time from its roleplay-shaped
+text to plain general instructions (about a third shorter, no roleplay or
+harness framing, format examples kept one line each) and gained `min_p`
+0.05 sampling for steadier small-model prose; sampling temperature/top_p
+and the logit bias are unchanged.
 
 ## 0.2.7 - 2026-12-11
 
