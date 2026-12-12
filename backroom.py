@@ -71,7 +71,7 @@ RUNTIME_DIR = ROOT / ".runtime"
 LOGS_DIR = ROOT / "logs"
 TESTS_OUT = ROOT / "tests_out"
 
-VERSION = "0.2.8"
+VERSION = "0.2.9"
 PORT = 8081
 DEFAULT_BASE_URL = f"http://127.0.0.1:{PORT}/v1"
 BASE_URL = os.environ.get("BACKROOM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")

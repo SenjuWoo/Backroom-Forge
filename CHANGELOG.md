@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.9 — 2026-12-12
+
+Preset register fix: the preamble now matches the brief's register and
+length (a greeting gets a greeting back; scene-setting and sensory detail
+only when the brief asks for prose), and the sensory-priority line is
+scoped to prose/scene replies. No sampling, bias, format or lifecycle
+change.
+
 ## 0.2.8 — 2026-12-12
 
 Added a human chat page (`python backroom.py chat`; `START-BACKROOM.bat`
