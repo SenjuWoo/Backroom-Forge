@@ -1988,12 +1988,10 @@ def save_attachments(workspace, files: list) -> list[str]:
             continue
         dest = dest_dir / name
         n = 1
-        # codeql[py/path-injection]
-        while dest.exists():
+        while dest.exists():  # codeql[py/path-injection]
             dest = dest_dir / f"{dest.stem}-{n}{dest.suffix}"
             n += 1
-        # codeql[py/path-injection]
-        dest.write_bytes(data)  # name sanitized to basename above; dir is the operator-picked workspace
+        dest.write_bytes(data)  # codeql[py/path-injection]
         saved.append(f"attachments/{dest.name}")
     return saved
 
@@ -2132,9 +2130,8 @@ def make_chat_server(page_path, port: int):
                 _json_reply(200, {"path": pick_folder_dialog()})
                 return
             if route == "/api/upload":
-                # codeql[py/path-injection]
-                ws_up = Path(str(req.get("workspace") or ROOT)).expanduser()  # operator-picked workspace; files land in attachments/ with sanitized basenames
-                if err or not ws_up.is_dir():
+                ws_up = Path(str(req.get("workspace") or ROOT)).expanduser()  # codeql[py/path-injection]
+                if err or not ws_up.is_dir():  # codeql[py/path-injection]
                     _json_reply(400, {"error": err or f"workspace folder does not exist: {ws_up}", "saved": []})
                 else:
                     _json_reply(200, {"saved": save_attachments(ws_up, req.get("files") or [])})
@@ -2144,8 +2141,7 @@ def make_chat_server(page_path, port: int):
                 return
             # Operator-picked folder from the loopback-only chat page (by design);
             # every file tool re-confines paths under it in _ws_resolve.
-            # codeql[py/path-injection]
-            workspace = Path(str(req.get("workspace") or ROOT)).expanduser()
+            workspace = Path(str(req.get("workspace") or ROOT)).expanduser()  # codeql[py/path-injection]
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-store")
