@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0 — 2026-12-12
+
+New default model on large cards: `install` with no `--source` now picks
+the Heretic Qwen3.6-27B build (Q3_K_M, 8k ctx; measured 13.8 GB total GPU
+runtime on a 16 GB card) on ≥15 GB VRAM, and the Qwen3-14B build below
+that. Measured on the maintainer rig against the previous 14B brain and a
+Qwen3.5-9B trial: 3/100 refusals (published), exact logic/reasoning
+probes, full compliance probes, and bare-format dialogue compliance —
+at ~13 tok/s generation. `--source heretic|huihui|heretic36` still pins
+the source explicitly; existing installs keep their recorded model until
+re-installed. No preset, sampling, bias, MCP or lifecycle change.
+
 ## 0.2.9 — 2026-12-12
 
 Preset register fix: the preamble now matches the brief's register and

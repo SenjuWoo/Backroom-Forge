@@ -114,8 +114,9 @@ a copy installed by another tool is never overwritten or removed.
 
 | Command | What it does |
 |---|---|
-| `python backroom.py install` | Full install: detect GPU, download + verify, serve, register every app, smoke-test |
-| `python backroom.py install --source huihui` / `--quant q4_k_m` | Alternate model build, or force a quant instead of the VRAM pick |
+| `python backroom.py install` | Full install: detect GPU, download + verify, serve, register every app, smoke-test. Model auto-picks by VRAM: Heretic Qwen3.6-27B Q3_K_M at 8k ctx on ≥15 GB cards (~13.8 GB runtime, ~13 tok/s), Heretic Qwen3-14B below that |
+| `python backroom.py install --source heretic` / `huihui` / `heretic36` | Pin the model source explicitly (14B builds, or the 27B build) |
+| `python backroom.py install --source huihui` / `--quant q4_k_m` | Alternate 14B build, or force a quant instead of the VRAM pick |
 | `python backroom.py install --dry-run` | Print the install plan; change nothing, download nothing |
 | `python backroom.py ask "brief..." --mode plan` | One-off consult from a terminal or a non-MCP agent (`plan` / `draft` / `revise` / `critique` / `advice`); `-` or a pipe reads the brief from stdin, `--file brief.txt` from a file, `--json` prints the full result, `--no-preset` skips the bundled preset |
 | `python backroom.py bundle` | Stage a self-contained ZIP locally — code, preset, skills, docs, pinned llama.cpp, and the installed model GGUF. `--no-model` = release shape; `--list` previews without writing |

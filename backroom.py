@@ -71,7 +71,7 @@ RUNTIME_DIR = ROOT / ".runtime"
 LOGS_DIR = ROOT / "logs"
 TESTS_OUT = ROOT / "tests_out"
 
-VERSION = "0.2.9"
+VERSION = "0.3.0"
 PORT = 8081
 DEFAULT_BASE_URL = f"http://127.0.0.1:{PORT}/v1"
 BASE_URL = os.environ.get("BACKROOM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
@@ -143,6 +143,20 @@ SOURCES = {
             "huihui-ai_Qwen3-14B-abliterated-Q6_K.gguf": "d449c72782138a8e0e3c799862812571e342c25959387df0e6c2d300fdac5dfb",
             "huihui-ai_Qwen3-14B-abliterated-Q5_K_M.gguf": "736734da98c4af5fa2093c065036de596b7bf5e96014d9301144633bdf14f55a",
             "huihui-ai_Qwen3-14B-abliterated-Q4_K_M.gguf": "d76889059a3bfab30bc565012a0184827ff2bdc10197f6babc24541b98451dbe",
+        },
+        "sha256sums": False,
+    },
+    "heretic36": {
+        "label": "Heretic Qwen3.6-27B build (Q3_K_M; ~13.8 GB runtime at 8k ctx)",
+        "repo": "Youssofal/Qwen3.6-27B-Abliterated-Heretic-Uncensored-GGUF",
+        "quants": {
+            "q3_k_m": "Qwen3.6-27B-Abliterated-Heretic-Uncensored-Q3_K_M.gguf",
+        },
+        "sizes": {
+            "Qwen3.6-27B-Abliterated-Heretic-Uncensored-Q3_K_M.gguf": 13301442304,
+        },
+        "sha256": {
+            "Qwen3.6-27B-Abliterated-Heretic-Uncensored-Q3_K_M.gguf": "d089d4abc80d03931f83b0e3c287fa52155360ffba33a4ab2c5b4450a90e82c5",
         },
         "sha256sums": False,
     },
@@ -427,9 +441,21 @@ def gpu_free_gb() -> float | None:
 def pick_quant(source: str, vram_gb: float | None) -> tuple[str, int]:
     """(quant_key, ctx_size). Weights + q8_0 KV + compute buffer + ~1 GB
     desktop must fit: Q5_K_M (10.5 GB) only on 14.5 GB+ cards at 16k ctx;
-    smaller cards get Q4_K_M (9.0 GB) at 8k ctx. Same rule for both sources."""
+    smaller cards get Q4_K_M (9.0 GB) at 8k ctx. Same rule for both 14B
+    sources. heretic36 ships one quant: Q3_K_M (13.3 GB) at 8k ctx, measured
+    13.8 GB total GPU on the 16 GB rig (hybrid attention keeps KV small)."""
+    if source == "heretic36":
+        return ("q3_k_m", 8192)
     v = vram_gb if vram_gb is not None else 12.0
     return ("q5_k_m", 16384) if v >= 14.5 else ("q4_k_m", 8192)
+
+
+def default_source(vram_gb: float | None) -> str:
+    """Install-time default when --source is not given: the 27B build on
+    cards that can hold it (>=15 GB total VRAM; measured 13.8 GB runtime),
+    the 14B build below that."""
+    v = vram_gb if vram_gb is not None else 12.0
+    return "heretic36" if v >= 15.0 else "heretic"
 
 
 def normalize_quant(q: str) -> str:
@@ -2146,8 +2172,8 @@ def ensure_runtime() -> Path:
 
 
 def cmd_install(args) -> int:
-    source = args.source
     vram = gpu_vram_gb()
+    source = args.source or default_source(vram)
     quant_key, ctx = pick_quant(source, vram)
     if args.quant:
         quant_key = normalize_quant(args.quant)
@@ -3530,7 +3556,8 @@ def main(argv=None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     pi = sub.add_parser("install", help="download + verify model/runtime, serve, smoke-test, register apps")
-    pi.add_argument("--source", choices=sorted(SOURCES), default="heretic")
+    pi.add_argument("--source", choices=sorted(SOURCES), default=None,
+                    help="model source (default: auto — Qwen3.6-27B on >=15 GB cards, Qwen3-14B below)")
     pi.add_argument("--quant", default=None)
     pi.add_argument("--no-configure", action="store_true")
     pi.add_argument("--no-test", action="store_true")

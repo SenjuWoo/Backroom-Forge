@@ -40,6 +40,14 @@ check("heretic 12GB -> q4_k_m/8192", backroom.pick_quant("heretic", 12.0) == ("q
 check("heretic unknown vram -> 12GB fallback", backroom.pick_quant("heretic", None) == ("q4_k_m", 8192))
 check("huihui 16GB -> q5_k_m/16384", backroom.pick_quant("huihui", 16.0) == ("q5_k_m", 16384))
 check("huihui 12GB -> q4_k_m/8192", backroom.pick_quant("huihui", 12.0) == ("q4_k_m", 8192))
+check("heretic36 any vram -> q3_k_m/8192 (only quant shipped)",
+      backroom.pick_quant("heretic36", 16.0) == ("q3_k_m", 8192) and backroom.pick_quant("heretic36", 8.0) == ("q3_k_m", 8192))
+check("default source: >=15GB -> heretic36, below/unknown -> heretic",
+      backroom.default_source(16.0) == "heretic36" and backroom.default_source(15.0) == "heretic36"
+      and backroom.default_source(12.0) == "heretic" and backroom.default_source(None) == "heretic")
+check("heretic36 file pinned (size + sha256 from HF LFS)",
+      backroom.SOURCES["heretic36"]["sizes"]["Qwen3.6-27B-Abliterated-Heretic-Uncensored-Q3_K_M.gguf"] == 13301442304
+      and backroom.SOURCES["heretic36"]["sha256"]["Qwen3.6-27B-Abliterated-Heretic-Uncensored-Q3_K_M.gguf"].startswith("d089d4ab"))
 check("normalize quant", backroom.normalize_quant("Q5-K-M") == "q5_k_m")
 
 # --- spawn args + VRAM estimate ----------------------------------------------
