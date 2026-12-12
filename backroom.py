@@ -1993,7 +1993,9 @@ def make_chat_server(page_path, port: int):
                 req, err = {}, f"bad request body: {e}"
             else:
                 err = ""
-            workspace = Path(str(req.get("workspace") or ROOT)).expanduser()
+            # Operator-picked folder from the loopback-only chat page (by design);
+            # every file tool re-confines paths under it in _ws_resolve.
+            workspace = Path(str(req.get("workspace") or ROOT)).expanduser()  # codeql[py/path-injection]
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-store")
