@@ -11,8 +11,15 @@ cannot overflow the 8k context. The agent system prompt mandates
 tool-first answers for file/web/version questions (a live probe caught
 the model hallucinating a file listing instead — fixed and re-verified
 end-to-end in a real browser: files + README + web search, and a
-`backroom.py status` run_command probe). Specialist chat mode keeps the
-previous plain preset chat. MCP tools unchanged.
+`backroom.py status` run_command probe). Attachments: the 📎 button,
+drag-and-drop and Ctrl+V paste upload files/pictures into
+`<workspace>/attachments/` for the next message; Browse… picks the
+workspace with a native folder dialog; `analyze_image` looks at pictures
+through Hermes-Vision-Forge by default (live-verified: a magenta test
+picture correctly reported through the full text→vision→text VRAM swap
+cycle, which the agent loop now wakes/swaps through per step).
+Specialist chat mode keeps the previous plain preset chat. MCP tools
+unchanged.
 
 ## 0.3.0 — 2026-12-12
 

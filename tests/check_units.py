@@ -943,6 +943,24 @@ def agent_tools():
           final == "The file starts with hi agent." and calls["n"] == 2
           and [e["type"] for e in events] == ["tool_call", "tool_result", "text"]
           and "hi agent" in events[1]["result"])
+    check("agent has analyze_image tool (vision forge by default)",
+          any(t["function"]["name"] == "analyze_image" for t in backroom.AGENT_TOOLS)
+          and "Hermes-Vision-Forge" in backroom.AGENT_SYSTEM)
+    check("agent analyze_image rejects non-images without GPU work",
+          backroom.execute_tool("analyze_image", {"path": "sub/a.txt"}, tmp).startswith("ERROR"))
+    import base64 as _b64t
+    saved = backroom.save_attachments(tmp, [{"name": "../evil.txt", "data": _b64t.b64encode(b"payload").decode()},
+                                            {"name": "..\\evil2.png", "data": _b64t.b64encode(b"\x89PNG").decode()}])
+    check("attachments sanitized into workspace/attachments",
+          saved == ["attachments/evil.txt", "attachments/evil2.png"]
+          and (tmp / "attachments" / "evil.txt").read_bytes() == b"payload")
+    real_run = backroom.subprocess.run
+    backroom.subprocess.run = lambda *a, **k: type("P", (), {"stdout": "Z:\\some\\folder\n"})()
+    try:
+        picked = backroom.pick_folder_dialog()
+    finally:
+        backroom.subprocess.run = real_run
+    check("folder picker returns the chosen path", picked == "Z:\\some\\folder")
 
 
 agent_tools()

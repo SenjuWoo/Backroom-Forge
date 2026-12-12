@@ -1425,6 +1425,10 @@ button{background:#2a2a2a;color:#eee;border:1px solid #555;border-radius:6px;pad
 button:hover{background:#3a3a3a}button:disabled{opacity:.45;cursor:default}
 select,input[type=number],input[type=text]{background:#2a2a2a;color:#eee;border:1px solid #555;border-radius:6px;padding:4px 6px}
 #workspace{width:340px;max-width:60vw}
+#attachBar{display:none;gap:8px;flex-wrap:wrap;padding:8px 14px 0}
+.chip{background:#333;border:1px solid #555;border-radius:999px;padding:2px 4px 2px 10px;font-size:12px;color:#eee}
+.chip button{border:none;background:none;padding:0 6px;font-size:12px}
+body.dragover{outline:3px dashed #7db87d;outline-offset:-6px}
 .msg.tool{align-self:flex-start;background:#1d2b1d;border:1px solid #2f4a2f;font-size:13px;color:#bfe3bf}
 .msg.tool .who{color:#7db87d}
 #msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px}
@@ -1445,7 +1449,7 @@ textarea{flex:1;background:#1b1b1b;color:#eee;border:1px solid #555;border-radiu
     <label>Mode
       <select id="mode"><option value="agent" selected>Agent (tools)</option><option value="chat">Specialist chat</option></select>
     </label>
-    <span id="wsWrap"><label>Workspace <input type="text" id="workspace" spellcheck="false"></label></span>
+    <span id="wsWrap"><label>Workspace <input type="text" id="workspace" spellcheck="false"></label> <button type="button" id="browse" title="Pick a folder">Browse…</button></span>
     <label><input type="checkbox" id="preset"> Backroom preset</label>
     <label>Temp <input type="range" id="temp" min="0" max="1.5" step="0.05" value="0.9"> <span id="tempVal">0.9</span></label>
     <label>Max reply
@@ -1455,7 +1459,10 @@ textarea{flex:1;background:#1b1b1b;color:#eee;border:1px solid #555;border-radiu
   </span>
 </header>
 <div id="msgs"></div>
+<div id="attachBar"></div>
 <footer>
+  <button id="attachBtn" type="button" title="Attach files / pictures (or drag & drop, or Ctrl+V paste)">📎</button>
+  <input type="file" id="fileInput" multiple hidden>
   <textarea id="input" placeholder="Message the local model…  (Enter sends, Shift+Enter = new line)" rows="2"></textarea>
   <button id="send" type="button">Send</button>
   <button id="stop" type="button" disabled>Stop</button>
@@ -1465,7 +1472,7 @@ textarea{flex:1;background:#1b1b1b;color:#eee;border:1px solid #555;border-radiu
 const CONFIG = __BACKROOM_CONFIG__;
 const $ = id => document.getElementById(id);
 const msgsEl = $("msgs"), inputEl = $("input"), sendBtn = $("send"), stopBtn = $("stop");
-let history = [], controller = null;
+let history = [], controller = null, pendingAttach = [];
 function save(){ try{ localStorage.setItem("backroom-chat-v1", JSON.stringify({history, preset:$("preset").checked, temp:$("temp").value, maxTokens:$("maxTokens").value, mode:$("mode").value, workspace:$("workspace").value})); }catch(e){} }
 function load(){
   try{
@@ -1508,8 +1515,44 @@ async function checkServer(){
   }
 }
 function stripThink(t){ return t.replace(/<think>[\s\S]*?(<\/think>|$)/g, ""); }
+function pageOrigin(){ return location.origin.startsWith("http") ? location.origin : "http://127.0.0.1:8082"; }
+function renderAttach(){
+  const bar = $("attachBar"); bar.innerHTML = "";
+  pendingAttach.forEach((p, i) => {
+    const chip = document.createElement("span"); chip.className = "chip";
+    chip.textContent = "📎 " + p.split("/").pop();
+    const x = document.createElement("button"); x.type = "button"; x.textContent = "✕"; x.title = "Remove attachment";
+    x.onclick = () => { pendingAttach.splice(i, 1); renderAttach(); };
+    chip.appendChild(x); bar.appendChild(chip);
+  });
+  bar.style.display = pendingAttach.length ? "flex" : "none";
+}
+async function uploadFiles(fileList){
+  const files = [...(fileList || [])];
+  if (!files.length) return;
+  const payload = [];
+  for (const f of files){
+    const dataUrl = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+    payload.push({name:f.name, data:String(dataUrl).split(",")[1] || ""});
+  }
+  try{
+    const r = await fetch(pageOrigin() + "/api/upload", {method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({workspace:$("workspace").value.trim(), files:payload})});
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+    (j.saved || []).forEach(p => pendingAttach.push(p));
+    renderAttach();
+    if (!(j.saved || []).length) addMsg("error", "No files were saved (empty, or over the 25 MB per-file limit).");
+  }catch(e){
+    addMsg("error", "Attach failed: " + e.message + "\nFiles upload to the page server (/api/upload) — restart with START-BACKROOM.bat if that keeps failing.");
+  }
+}
 async function sendAgent(text){
   inputEl.value = "";
+  if (pendingAttach.length){
+    text += "\n[Attached files (in the workspace): " + pendingAttach.join(", ") + " — inspect them with your tools; pictures via analyze_image.]";
+    pendingAttach = []; renderAttach();
+  }
   history.push({role:"user", content:text}); renderAll(); save();
   const body = addMsg("assistant", "working…");
   const toolEls = new Map();
@@ -1540,6 +1583,8 @@ async function sendAgent(text){
           const el = toolEls.get(ev.id);
           if (el) el.textContent += "\n→ " + (ev.result || "");
           msgsEl.scrollTop = msgsEl.scrollHeight;
+        }else if (ev.type === "status"){
+          body.textContent = "working… " + (ev.text || "");
         }else if (ev.type === "text"){
           finalText = ev.text || ""; body.textContent = stripThink(finalText);
           msgsEl.appendChild(body.parentElement); msgsEl.scrollTop = msgsEl.scrollHeight;
@@ -1561,6 +1606,10 @@ async function sendAgent(text){
 async function send(){
   const text = inputEl.value.trim();
   if (!text || controller) return;
+  if (pendingAttach.length && $("mode").value !== "agent"){
+    addMsg("error", "Attachments belong to Agent mode — switch Mode to 'Agent (tools)' and send again.");
+    return;
+  }
   if ($("mode").value === "agent"){ await sendAgent(text); return; }
   inputEl.value = "";
   history.push({role:"user", content:text}); renderAll(); save();
@@ -1639,6 +1688,19 @@ function syncMode(){
 }
 $("mode").addEventListener("change", () => { syncMode(); save(); });
 $("workspace").addEventListener("change", save);
+$("attachBtn").addEventListener("click", () => $("fileInput").click());
+$("fileInput").addEventListener("change", e => { uploadFiles(e.target.files); e.target.value = ""; });
+document.addEventListener("dragover", e => { e.preventDefault(); document.body.classList.add("dragover"); });
+document.addEventListener("dragleave", e => { if (e.relatedTarget === null) document.body.classList.remove("dragover"); });
+document.addEventListener("drop", e => { e.preventDefault(); document.body.classList.remove("dragover"); if (e.dataTransfer) uploadFiles(e.dataTransfer.files); });
+inputEl.addEventListener("paste", e => { const fs = [...((e.clipboardData && e.clipboardData.files) || [])]; if (fs.length){ e.preventDefault(); uploadFiles(fs); } });
+$("browse").addEventListener("click", async () => {
+  try{
+    const r = await fetch(pageOrigin() + "/api/pick-folder", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"});
+    const j = await r.json();
+    if (j.path){ $("workspace").value = j.path; pendingAttach = []; renderAttach(); save(); }
+  }catch(e){ addMsg("error", "Folder picker failed: " + e.message); }
+});
 (function init(){
   $("preset").checked = !!CONFIG.preamble;
   $("preset").disabled = !CONFIG.preamble;
@@ -1647,7 +1709,7 @@ $("workspace").addEventListener("change", save);
   $("note").textContent = "Direct local chat with " + CONFIG.model + " at " + CONFIG.baseUrl + " — no cloud, nothing leaves this PC. " +
     "That address is an API endpoint, not a website: opening it in the browser shows an error, which is normal. " +
     "The model server sleeps after 15 min idle to free VRAM; the first message after that reloads it (slow from a hard drive). " +
-    "Conversation is kept in this browser only (Clear wipes it). Agent mode (default): the model works with tools inside the Workspace folder above — list/read/search/write/patch files there, run PATH commands (git, rg, python, forges) in that folder, and search/fetch the web; file tools cannot leave the workspace. Specialist chat mode is the plain preset chat (toggle applies the forge's unrestrained preamble + refusal-word bias; off = the raw model).";
+    "Conversation is kept in this browser only (Clear wipes it). Agent mode (default): the model works with tools inside the Workspace folder above — list/read/search/write/patch files there, run PATH commands (git, rg, python, forges) in that folder, and search/fetch the web; file tools cannot leave the workspace. Attach with the 📎 button, drag-and-drop or Ctrl+V paste: files land in <workspace>/attachments/ and travel with your next Agent-mode message — pictures are looked at by Hermes-Vision-Forge via analyze_image. Specialist chat mode is the plain preset chat (toggle applies the forge's unrestrained preamble + refusal-word bias; off = the raw model).";
   load(); renderAll(); syncMode();
   if (!history.length) addMsg("assistant", "Agent mode on: point Workspace at a project folder, then ask for work — inspect files, search code, run commands, check the web. Specialist chat mode (Mode dropdown) is the plain local-model chat.");
   checkServer().then(ok => { if (!ok){ const t = setInterval(async () => { if (await checkServer()) clearInterval(t); }, 5000); } });
@@ -1703,7 +1765,7 @@ AGENT_SYSTEM = """You are a practical coding/work agent running locally for your
 MANDATORY TOOL USE: any request touching files, folders, code, versions, news or external facts MUST start with a tool call. Never answer those from memory and never guess file names, contents or versions. Your first reply to a work request is a tool call, not text. Keep calling tools until you hold real results, then answer from those results only, briefly, naming what you verified. Read before you change, search before you guess, fetch pages instead of guessing their contents. Verify work with a command or a re-read when it matters. If a tool errors, fix the call or try another route — a tool error is never the final answer, and inventing a result is the worst failure. Never invent file contents, tool results, URLs or command output.
 
 Workspace folder: __WORKSPACE__
-File tools (list_files, read_file, search_files, write_file, patch_file) only work inside this folder. run_command runs in this folder and can use anything on PATH (git, rg, python, project CLIs and forges). web_search / web_fetch reach the internet.
+File tools (list_files, read_file, search_files, write_file, patch_file, analyze_image) only work inside this folder. run_command runs in this folder and can use anything on PATH (git, rg, python, project CLIs and forges). web_search / web_fetch reach the internet. Pictures: you are text-only — for any image (attached or in the workspace) call analyze_image, which looks through your Hermes-Vision-Forge vision model by default; read its description and answer from that, never guess what a picture shows.
 
 Workflow: explore first (list/search/read), act second (write/patch/run), verify last (re-read or run a check). One tool call at a time unless calls are independent. If a tool errors, fix the call or try another route — do not report a tool error as the final answer."""
 
@@ -1720,6 +1782,8 @@ AGENT_TOOLS = [
      "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "old_string": {"type": "string"}, "new_string": {"type": "string"}}, "required": ["path", "old_string", "new_string"]}}},
     {"type": "function", "function": {"name": "run_command", "description": "Run a shell command in the workspace folder (PATH tools, git, rg, python, project CLIs/forges). Returns combined output, truncated. Timeout in seconds, default 120, max 600.",
      "parameters": {"type": "object", "properties": {"command": {"type": "string"}, "timeout": {"type": "integer"}}, "required": ["command"]}}},
+    {"type": "function", "function": {"name": "analyze_image", "description": "Look at a picture file in the workspace (png/jpg/webp/gif/bmp) with the local vision model (Hermes-Vision-Forge) and get a frank detailed description, or answer the user's specific question about it. Use this FIRST for any picture the user attached or asks about — you cannot see images yourself. Vision and text brains swap in VRAM around this call, so batch picture questions early.",
+     "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "prompt": {"type": "string", "description": "Optional specific question about the image"}}, "required": ["path"]}}},
     {"type": "function", "function": {"name": "web_search", "description": "Search the web; returns result titles, URLs and snippets.",
      "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}},
     {"type": "function", "function": {"name": "web_fetch", "description": "Fetch a web page and return its readable text (tags stripped).",
@@ -1882,6 +1946,14 @@ def execute_tool(name: str, args: dict, workspace: Path) -> str:
                                   encoding="utf-8", errors="replace", timeout=timeout)
             out = (proc.stdout or "") + (("\n[stderr]\n" + proc.stderr) if proc.stderr else "")
             return _agent_trunc(f"exit {proc.returncode}\n{out}", 12000)
+        if name == "analyze_image":
+            p = _ws_resolve(workspace, str(args.get("path") or ""))
+            if p.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}:
+                return f"ERROR: not an image file: {args.get('path')}"
+            if not p.is_file():
+                return f"ERROR: no such file: {args.get('path')}"
+            r = describe_image(str(p), str(args.get("prompt") or ""))  # Hermes-Vision-Forge, by default
+            return _agent_trunc(f"[{r.get('model', 'vision')}] {r.get('text', '')}", 8000)
         if name == "web_search":
             return _agent_trunc(_web_search_text(str(args.get("query") or "")), 8000)
         if name == "web_fetch":
@@ -1895,6 +1967,50 @@ def execute_tool(name: str, args: dict, workspace: Path) -> str:
         return f"ERROR: {type(e).__name__}: {e}"
 
 
+def save_attachments(workspace, files: list) -> list[str]:
+    """Save browser-attached files (base64) under <workspace>/attachments/.
+    Names are sanitized to a plain basename; returns workspace-relative paths."""
+    import base64 as _b64
+    ws = Path(workspace).resolve()
+    dest_dir = ws / "attachments"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    saved = []
+    for f in files or []:
+        if not isinstance(f, dict):
+            continue
+        name = Path(str(f.get("name") or "file.bin")).name  # basename only: no dirs, no .. escapes
+        name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .") or "file.bin"
+        try:
+            data = _b64.b64decode(str(f.get("data") or ""), validate=False)
+        except Exception:
+            continue
+        if not data or len(data) > 25 * 1024 * 1024:
+            continue
+        dest = dest_dir / name
+        n = 1
+        while dest.exists():
+            dest = dest_dir / f"{dest.stem}-{n}{dest.suffix}"
+            n += 1
+        dest.write_bytes(data)  # codeql[py/path-injection] -- name sanitized to basename above, dir is the operator-picked workspace
+        saved.append(f"attachments/{dest.name}")
+    return saved
+
+
+def pick_folder_dialog() -> str:
+    """Native Windows folder picker in a throwaway subprocess (the page server
+    is a detached child; tkinter needs its own main thread). Returns '' on
+    cancel/failure."""
+    script = ("import tkinter as tk\nfrom tkinter import filedialog\n"
+              "r = tk.Tk(); r.withdraw(); r.attributes('-topmost', True)\n"
+              "p = filedialog.askdirectory(title='Pick workspace folder')\n"
+              "r.destroy(); print(p or '')")
+    try:
+        proc = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=600)
+        return (proc.stdout or "").strip().splitlines()[-1].strip() if (proc.stdout or "").strip() else ""
+    except Exception:
+        return ""
+
+
 def run_agent_chat(messages: list, workspace, base_url: str | None = None, model: str = MODEL_ALIAS,
                    max_tokens: int = 2048, emit=None, transport=None, max_steps: int = 12) -> str:
     """One agent turn: model -> tool calls -> execute -> model ... until a
@@ -1906,7 +2022,20 @@ def run_agent_chat(messages: list, workspace, base_url: str | None = None, model
     working = [{"role": "system", "content": system}] + [dict(m) for m in messages]
     if transport is None:
         def transport(payload):
-            return http_json("POST", (base_url or BASE_URL).rstrip("/") + "/chat/completions", payload, timeout=900)
+            # The text brain may be asleep or swapped out for vision (an
+            # analyze_image step does that): wake/swap it back before each
+            # model call, retrying once if the server drops mid-request.
+            if not server_up(base_url or BASE_URL, timeout=3):
+                _emit({"type": "status", "text": "waking the local model — first load from disk can take minutes…"})
+            ensure_text()
+            try:
+                return http_json("POST", (base_url or BASE_URL).rstrip("/") + "/chat/completions", payload, timeout=900)
+            except Exception as e:
+                if not server_lost(e):
+                    raise
+                log(f"WARNING: text server lost mid-agent-step ({type(e).__name__}) — restarting and retrying once")
+                ensure_text()
+                return http_json("POST", (base_url or BASE_URL).rstrip("/") + "/chat/completions", payload, timeout=900)
 
     def _emit(ev: dict):
         if emit is not None:
@@ -1978,21 +2107,38 @@ def make_chat_server(page_path, port: int):
         def do_POST(self):  # noqa: N802 - http.server naming
             # Agent mode endpoint: POST /api/chat {messages, workspace, max_tokens}
             # Streams SSE events (tool_call / tool_result / text / error / done).
-            if self.path.split("?", 1)[0] != "/api/chat":
-                body = b'{"error":{"message":"File Not Found","type":"not_found_error","code":404}}'
-                self.send_response(404)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-                return
+            route = self.path.split("?", 1)[0]
             try:
                 length = int(self.headers.get("Content-Length") or 0)
-                req = json.loads(self.rfile.read(length).decode("utf-8", "replace") or "{}")
+                raw = self.rfile.read(length) if length else b""
+                req = json.loads(raw.decode("utf-8", "replace") or "{}") if raw else {}
             except Exception as e:
                 req, err = {}, f"bad request body: {e}"
             else:
                 err = ""
+
+            def _json_reply(code: int, obj: dict):
+                body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+
+            if route == "/api/pick-folder":
+                _json_reply(200, {"path": pick_folder_dialog()})
+                return
+            if route == "/api/upload":
+                ws_up = Path(str(req.get("workspace") or ROOT)).expanduser()  # codeql[py/path-injection] -- operator-picked workspace; files land in its attachments/ subfolder with sanitized basenames
+                if err or not ws_up.is_dir():
+                    _json_reply(400, {"error": err or f"workspace folder does not exist: {ws_up}", "saved": []})
+                else:
+                    _json_reply(200, {"saved": save_attachments(ws_up, req.get("files") or [])})
+                return
+            if route != "/api/chat":
+                _json_reply(404, {"error": {"message": "File Not Found", "type": "not_found_error", "code": 404}})
+                return
             # Operator-picked folder from the loopback-only chat page (by design);
             # every file tool re-confines paths under it in _ws_resolve.
             workspace = Path(str(req.get("workspace") or ROOT)).expanduser()  # codeql[py/path-injection]
