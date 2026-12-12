@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.2 — 2026-12-12
+
+Caps raised across the agent path: heretic36 default context 8k → 16k,
+tool output fed to the model capped at 12k chars each with smart
+auto-compaction (oldest tool dumps shrink head+tail-first when the
+working set outgrows a 64k-char budget), UI tool previews 600 → 6000
+chars in scrollable bubbles, read_file returns up to 24k chars, and
+replies cut at the token cap auto-continue seamlessly (up to 8
+continuations) instead of ending mid-sentence. Transport recovery for
+llama.cpp's mid-tool-call HTTP 500 (cap cut or EOS inside tool arguments):
+retry at a higher cap, then complete the step without tools.
+
 ## 0.4.1 — 2026-12-12
 
 Agent-mode read/write split: reads (list/read/search/analyze_image) may now

@@ -40,8 +40,8 @@ check("heretic 12GB -> q4_k_m/8192", backroom.pick_quant("heretic", 12.0) == ("q
 check("heretic unknown vram -> 12GB fallback", backroom.pick_quant("heretic", None) == ("q4_k_m", 8192))
 check("huihui 16GB -> q5_k_m/16384", backroom.pick_quant("huihui", 16.0) == ("q5_k_m", 16384))
 check("huihui 12GB -> q4_k_m/8192", backroom.pick_quant("huihui", 12.0) == ("q4_k_m", 8192))
-check("heretic36 any vram -> q3_k_m/8192 (only quant shipped)",
-      backroom.pick_quant("heretic36", 16.0) == ("q3_k_m", 8192) and backroom.pick_quant("heretic36", 8.0) == ("q3_k_m", 8192))
+check("heretic36 any vram -> q3_k_m/16384 (only quant shipped)",
+      backroom.pick_quant("heretic36", 16.0) == ("q3_k_m", 16384) and backroom.pick_quant("heretic36", 8.0) == ("q3_k_m", 16384))
 check("default source: >=15GB -> heretic36, below/unknown -> heretic",
       backroom.default_source(16.0) == "heretic36" and backroom.default_source(15.0) == "heretic36"
       and backroom.default_source(12.0) == "heretic" and backroom.default_source(None) == "heretic")
@@ -953,6 +953,64 @@ def agent_tools():
           final == "The file starts with hi agent." and calls["n"] == 2
           and [e["type"] for e in events] == ["tool_call", "tool_result", "text"]
           and "hi agent" in events[1]["result"])
+    # continuation: a length-cut reply is seamlessly extended
+    seq = {"n": 0}
+
+    def fake_cont(payload):
+        seq["n"] += 1
+        if seq["n"] == 1:
+            return {"choices": [{"message": {"content": "Part one. "}, "finish_reason": "length"}]}
+        return {"choices": [{"message": {"content": "Part two."}, "finish_reason": "stop"}]}
+
+    cont_events = []
+    cont_final = backroom.run_agent_chat([{"role": "user", "content": "long answer please"}], tmp,
+                                         transport=fake_cont, emit=cont_events.append)
+    check("agent auto-continues length-cut replies",
+          cont_final == "Part one. Part two." and seq["n"] == 2
+          and [e["type"] for e in cont_events] == ["text"])
+    # compaction: fat tool dumps shrink oldest-first, recent intact
+    big = backroom.Path(tmp / "big.txt")
+    big.write_text("HEADMARKER " + ("x" * 30000) + " TAILMARKER", encoding="utf-8")
+    seen = {}
+
+    def fake_big(payload):
+        joined = "\n".join(str(m.get("content") or "") for m in payload["messages"])
+        seen.setdefault("calls", []).append(joined)
+        n = len(seen["calls"])
+        if n <= 6:
+            return {"choices": [{"message": {"content": "", "tool_calls": [
+                {"id": f"b{n}", "type": "function", "function": {"name": "read_file", "arguments": "{\"path\": \"big.txt\"}"}}]}}]}
+        return {"choices": [{"message": {"content": "done"}}]}
+
+    big_events = []
+    backroom.run_agent_chat([{"role": "user", "content": "read big file six times"}], tmp,
+                            transport=fake_big, emit=big_events.append)
+    check("agent tool preview to UI is generous (>600 chars)",
+          len(big_events[1]["result"]) >= 6000)
+    check("agent auto-compact trims oldest tool dump, keeps recent",
+          "compacted" in seen["calls"][-1] and ("x" * 5000) in seen["calls"][-1]
+          and len(seen["calls"][-1]) < len(seen["calls"][1]) * 6)
+    # transport recovery: HTTP 500 tool-parse (cap cut mid-tool-call) -> retry doubled
+    import io as _io
+    import urllib.error as _ue
+    saved_http, saved_up, saved_ensure = backroom.http_json, backroom.server_up, backroom.ensure_text
+    tries = {"n": 0}
+
+    def flaky_http(method, url, payload=None, timeout=None, **kw):
+        tries["n"] += 1
+        if tries["n"] <= 2:
+            body = _io.BytesIO(b'{"error":{"message":"Failed to parse tool call arguments as JSON"}}')
+            raise _ue.HTTPError(url, 500, "Internal Server Error", {}, body)
+        seen_retry = (payload.get("max_tokens"), "tools" not in payload)
+        return {"choices": [{"message": {"content": f"recovered cap={seen_retry[0]} notools={seen_retry[1]}"}, "finish_reason": "stop"}]}
+
+    backroom.http_json, backroom.server_up, backroom.ensure_text = flaky_http, (lambda *a, **k: True), (lambda *a, **k: "")
+    try:
+        retry_final = backroom.run_agent_chat([{"role": "user", "content": "hi"}], tmp, max_tokens=300)
+    finally:
+        backroom.http_json, backroom.server_up, backroom.ensure_text = saved_http, saved_up, saved_ensure
+    check("agent transport retries tool-parse 500 (cap, then no-tools rung)",
+          retry_final == "recovered cap=4096 notools=True" and tries["n"] == 3)
     check("agent has analyze_image tool (vision forge by default)",
           any(t["function"]["name"] == "analyze_image" for t in backroom.AGENT_TOOLS)
           and "Hermes-Vision-Forge" in backroom.AGENT_SYSTEM)

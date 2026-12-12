@@ -71,7 +71,7 @@ RUNTIME_DIR = ROOT / ".runtime"
 LOGS_DIR = ROOT / "logs"
 TESTS_OUT = ROOT / "tests_out"
 
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 PORT = 8081
 DEFAULT_BASE_URL = f"http://127.0.0.1:{PORT}/v1"
 BASE_URL = os.environ.get("BACKROOM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
@@ -447,10 +447,11 @@ def pick_quant(source: str, vram_gb: float | None) -> tuple[str, int]:
     """(quant_key, ctx_size). Weights + q8_0 KV + compute buffer + ~1 GB
     desktop must fit: Q5_K_M (10.5 GB) only on 14.5 GB+ cards at 16k ctx;
     smaller cards get Q4_K_M (9.0 GB) at 8k ctx. Same rule for both 14B
-    sources. heretic36 ships one quant: Q3_K_M (13.3 GB) at 8k ctx, measured
-    13.8 GB total GPU on the 16 GB rig (hybrid attention keeps KV small)."""
+    sources. heretic36 ships one quant: Q3_K_M (13.3 GB) at 16k ctx (few
+    hundred MB more KV than 8k on this hybrid-attention model; measured
+    +433 MiB going 8k -> 16k on the 16 GB rig)."""
     if source == "heretic36":
-        return ("q3_k_m", 8192)
+        return ("q3_k_m", 16384)
     v = vram_gb if vram_gb is not None else 12.0
     return ("q5_k_m", 16384) if v >= 14.5 else ("q4_k_m", 8192)
 
@@ -1434,7 +1435,7 @@ select,input[type=number],input[type=text]{background:#2a2a2a;color:#eee;border:
 .chip{background:#333;border:1px solid #555;border-radius:999px;padding:2px 4px 2px 10px;font-size:12px;color:#eee}
 .chip button{border:none;background:none;padding:0 6px;font-size:12px}
 body.dragover{outline:3px dashed #7db87d;outline-offset:-6px}
-.msg.tool{align-self:flex-start;background:#1d2b1d;border:1px solid #2f4a2f;font-size:13px;color:#bfe3bf}
+.msg.tool{align-self:flex-start;background:#1d2b1d;border:1px solid #2f4a2f;font-size:13px;color:#bfe3bf;max-height:260px;overflow-y:auto}
 .msg.tool .who{color:#7db87d}
 #msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px}
 .msg{max-width:880px;width:fit-content;padding:9px 13px;border-radius:10px;white-space:pre-wrap;word-break:break-word}
@@ -1769,7 +1770,7 @@ def build_chat_html(base_url: str, model: str, preamble: str = "",
 
 AGENT_SYSTEM = """You are a practical coding/work agent running locally for your operator. Be direct and useful: no roleplay, no scene-setting, no narration of yourself.
 
-MANDATORY TOOL USE: any request touching files, folders, code, versions, news or external facts MUST start with a tool call. Never answer those from memory and never guess file names, contents or versions. Your first reply to a work request is a tool call, not text. Keep calling tools until you hold real results, then answer from those results only, briefly, naming what you verified. Read before you change, search before you guess, fetch pages instead of guessing their contents. Verify work with a command or a re-read when it matters. If a tool errors, fix the call or try another route — a tool error is never the final answer, and inventing a result is the worst failure. Never invent file contents, tool results, URLs or command output.
+MANDATORY TOOL USE: any request touching files, folders, code, versions, news or external facts MUST start with a tool call. Never answer those from memory and never guess file names, contents or versions. Your first reply to a work request is a tool call, not text. Keep calling tools until you hold real results, then answer from those results only, briefly, naming what you verified. Read before you change, search before you guess, fetch pages instead of guessing their contents. Verify work with a command or a re-read when it matters. If a tool errors, fix the call or try another route — a tool error is never the final answer, and inventing a result is the worst failure. Never invent file contents, tool results, URLs or command output. Plain questions, chat and explanations need NO tool — answer those directly in text; only file/code/web/version work starts with a tool call.
 
 Workspace folder: __WORKSPACE__
 READ anywhere: list_files, read_file, search_files and analyze_image accept absolute paths anywhere on this PC (sibling projects, forges, docs) and relative paths against the workspace including .. escapes — go read whatever is relevant. WRITE only inside the workspace: write_file and patch_file outside it are refused, and attachments land in <workspace>/attachments. run_command runs in the workspace folder and can use anything on PATH (git, rg, python, project CLIs and forges) — it can also read anywhere, but keep its writes inside the workspace too. web_search / web_fetch reach the internet. Pictures: you are text-only — for any image (attached or in the workspace) call analyze_image, which looks through your Hermes-Vision-Forge vision model by default; read its description and answer from that, never guess what a picture shows.
@@ -1912,7 +1913,7 @@ def execute_tool(name: str, args: dict, workspace: Path) -> str:
                 return f"ERROR: no such file: {args.get('path')}"
             if p.suffix.lower() not in _AGENT_TEXT_EXTS and p.suffix:
                 return f"ERROR: not a text file: {args.get('path')}"
-            return _agent_trunc(p.read_text(encoding="utf-8", errors="replace"), 9000)
+            return _agent_trunc(p.read_text(encoding="utf-8", errors="replace"), 24000)
         if name == "search_files":
             base = _read_resolve(workspace, str(args.get("path") or "."))
             rx = re.compile(str(args.get("pattern") or ""), re.I)
@@ -2041,38 +2042,106 @@ def run_agent_chat(messages: list, workspace, base_url: str | None = None, model
         def transport(payload):
             # The text brain may be asleep or swapped out for vision (an
             # analyze_image step does that): wake/swap it back before each
-            # model call, retrying once if the server drops mid-request.
+            # model call, retrying if the server drops mid-request. Also:
+            # when the token cap cuts inside a tool call, llama.cpp answers
+            # HTTP 500 (tool-arg JSON parse) instead of a completion —
+            # retry those with a doubled cap.
             if not server_up(base_url or BASE_URL, timeout=3):
                 _emit({"type": "status", "text": "waking the local model — first load from disk can take minutes…"})
             ensure_text()
-            try:
-                return http_json("POST", (base_url or BASE_URL).rstrip("/") + "/chat/completions", payload, timeout=900)
-            except Exception as e:
-                if not server_lost(e):
+            attempt = payload
+            for try_i in range(3):
+                try:
+                    return http_json("POST", (base_url or BASE_URL).rstrip("/") + "/chat/completions", attempt, timeout=900)
+                except urllib.error.HTTPError as e:
+                    try:
+                        body = e.read().decode("utf-8", "replace")
+                    except Exception:
+                        body = ""
+                    if "Failed to parse tool call" in body and try_i < 2:
+                        _emit({"type": "status", "text": "model hit its output cap mid-tool-call — retrying with a higher cap…"})
+                        if try_i == 0:
+                            attempt = {**attempt, "max_tokens": 4096}
+                        else:
+                            # Last rung: the model keeps EOS-ing inside tool
+                            # arguments — complete this step as plain text
+                            # (no tools) rather than failing the whole turn.
+                            _emit({"type": "status", "text": "retrying this step without tools…"})
+                            attempt = {k: v for k, v in attempt.items() if k not in ("tools", "tool_choice")}
+                            attempt["max_tokens"] = 4096
+                        ensure_text()
+                        continue
                     raise
-                log(f"WARNING: text server lost mid-agent-step ({type(e).__name__}) — restarting and retrying once")
-                ensure_text()
-                return http_json("POST", (base_url or BASE_URL).rstrip("/") + "/chat/completions", payload, timeout=900)
+                except Exception as e:
+                    if server_lost(e) and try_i == 0:
+                        log(f"WARNING: text server lost mid-agent-step ({type(e).__name__}) — restarting and retrying once")
+                        ensure_text()
+                        continue
+                    raise
 
     def _emit(ev: dict):
         if emit is not None:
             emit(ev)
 
-    for _step in range(max_steps):
+    def _compact(budget: int = 64000):
+        # Smart auto-compact: keep the working set inside the context budget
+        # (~16k tokens at 16k ctx, minus tools schema + reply headroom) by
+        # shrinking the OLDEST tool outputs first (head+tail kept), then the
+        # oldest history turns. Recent results stay intact.
+        def total() -> int:
+            return sum(len(m.get("content") or "") for m in working if isinstance(m.get("content"), str))
+        guard = 0
+        while total() > budget and guard < 64:
+            guard += 1
+            shrunk = False
+            for m in working:
+                c = m.get("content")
+                if m.get("role") == "tool" and isinstance(c, str) and len(c) > 900:
+                    m["content"] = c[:700] + "\n[...compacted: earlier tool output trimmed to fit context...]\n" + c[-300:]
+                    shrunk = True
+                    break
+            if shrunk:
+                continue
+            for m in working[1:-2]:  # never the system prompt or the last two turns
+                c = m.get("content")
+                if isinstance(c, str) and len(c) > 900:
+                    m["content"] = c[:600] + "\n[...compacted...]\n" + c[-300:]
+                    shrunk = True
+                    break
+            if not shrunk:
+                break
+
+    tool_steps = 0
+    continuations = 0
+    segments: list[str] = []
+    while True:
+        _compact()
         payload = {"model": model, "messages": working, "temperature": 0.6, "top_p": 0.95,
                    "min_p": 0.05, "max_tokens": int(max_tokens), "stream": False,
                    "tools": AGENT_TOOLS, "tool_choice": "auto",
                    "chat_template_kwargs": {"enable_thinking": False}}
         resp = transport(payload)
         try:
-            msg = resp["choices"][0]["message"]
+            choice = resp["choices"][0]
+            msg = choice["message"]
         except Exception:
             raise RuntimeError(f"malformed agent response: {str(resp)[:300]}") from None
         calls = msg.get("tool_calls") or []
         if not calls:
-            text = strip_think(msg.get("content") or "")
+            part = msg.get("content") or ""
+            segments.append(part)
+            if choice.get("finish_reason") == "length" and continuations < 8:
+                # Reply was cut at the token cap: keep going seamlessly.
+                continuations += 1
+                working.append({"role": "assistant", "content": part})
+                working.append({"role": "user", "content": "Continue exactly where you left off. No preamble, no recap — just the continuation."})
+                continue
+            text = strip_think("".join(segments))
             _emit({"type": "text", "text": text})
             return text
+        tool_steps += 1
+        if tool_steps > max_steps:
+            break
         working.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
         for call in calls:
             fn = call.get("function") or {}
@@ -2085,10 +2154,10 @@ def run_agent_chat(messages: list, workspace, base_url: str | None = None, model
             call_id = str(call.get("id") or name)
             _emit({"type": "tool_call", "id": call_id, "name": name, "args": args})
             result = execute_tool(name, args, workspace)
-            _emit({"type": "tool_result", "id": call_id, "name": name, "result": result[:600]})
-            # Cap what enters the model context: at 8k ctx a few fat tool dumps
-            # overflow the window and the server answers 400 mid-task.
-            fed = result if len(result) <= 5000 else result[:5000] + f"\n[...tool output truncated for context; {len(result)} chars total...]"
+            _emit({"type": "tool_result", "id": call_id, "name": name, "result": result[:6000]})
+            # Generous per-tool cap; _compact() trims older results when the
+            # total working set outgrows the context budget.
+            fed = result if len(result) <= 12000 else result[:12000] + f"\n[...tool output capped; {len(result)} chars total...]"
             working.append({"role": "tool", "tool_call_id": call_id, "name": name, "content": fed})
     text = "(stopped after reaching the tool-step limit — ask me to continue from here)"
     _emit({"type": "text", "text": text})
