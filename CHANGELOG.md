@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1 — 2026-12-12
+
+Agent-mode read/write split: reads (list/read/search/analyze_image) may now
+go anywhere on the PC — absolute paths and `..` escapes — while writes
+(write_file/patch_file, attachments) stay confined to the workspace. All
+subprocesses (agent shell, folder picker, server spawns, curl, the run()
+helper) now use CREATE_NO_WINDOW so tools never flash console windows.
+
 ## 0.4.0 — 2026-12-12
 
 The chat page gains Agent mode (now the default): the local model drives

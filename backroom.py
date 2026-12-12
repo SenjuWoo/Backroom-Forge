@@ -71,7 +71,7 @@ RUNTIME_DIR = ROOT / ".runtime"
 LOGS_DIR = ROOT / "logs"
 TESTS_OUT = ROOT / "tests_out"
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 PORT = 8081
 DEFAULT_BASE_URL = f"http://127.0.0.1:{PORT}/v1"
 BASE_URL = os.environ.get("BACKROOM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
@@ -253,7 +253,12 @@ def log(msg: str) -> None:
         pass
 
 
+_NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW: tools must never flash console windows
+
+
 def run(cmd, **kw):
+    if os.name == "nt":
+        kw.setdefault("creationflags", _NO_WINDOW)
     return subprocess.run(cmd, capture_output=True, text=True, **kw)
 
 
@@ -1016,7 +1021,7 @@ def _spawn_and_wait(exe: Path, args: list[str], base_url: str, log_name: str,
     _rotate(LOGS_DIR / log_name, 5_000_000)
     kwargs: dict = {}
     if os.name == "nt":
-        kwargs["creationflags"] = 0x00000008 | 0x00000200  # DETACHED | NEW PROCESS GROUP
+        kwargs["creationflags"] = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED | NEW PROCESS GROUP | NO WINDOW
         kwargs["close_fds"] = True
     with open(LOGS_DIR / log_name, "ab") as log_file:  # child keeps its own handle
         proc = subprocess.Popen([str(exe), *args], stdout=log_file, stderr=subprocess.STDOUT,
@@ -1709,7 +1714,7 @@ $("browse").addEventListener("click", async () => {
   $("note").textContent = "Direct local chat with " + CONFIG.model + " at " + CONFIG.baseUrl + " — no cloud, nothing leaves this PC. " +
     "That address is an API endpoint, not a website: opening it in the browser shows an error, which is normal. " +
     "The model server sleeps after 15 min idle to free VRAM; the first message after that reloads it (slow from a hard drive). " +
-    "Conversation is kept in this browser only (Clear wipes it). Agent mode (default): the model works with tools inside the Workspace folder above — list/read/search/write/patch files there, run PATH commands (git, rg, python, forges) in that folder, and search/fetch the web; file tools cannot leave the workspace. Attach with the 📎 button, drag-and-drop or Ctrl+V paste: files land in <workspace>/attachments/ and travel with your next Agent-mode message — pictures are looked at by Hermes-Vision-Forge via analyze_image. Specialist chat mode is the plain preset chat (toggle applies the forge's unrestrained preamble + refusal-word bias; off = the raw model).";
+    "Conversation is kept in this browser only (Clear wipes it). Agent mode (default): the model works with tools inside the Workspace folder above — list/read/search/write/patch files there, run PATH commands (git, rg, python, forges) in that folder, and search/fetch the web; reads may go anywhere on this PC, writes stay inside the workspace. Attach with the 📎 button, drag-and-drop or Ctrl+V paste: files land in <workspace>/attachments/ and travel with your next Agent-mode message — pictures are looked at by Hermes-Vision-Forge via analyze_image. Specialist chat mode is the plain preset chat (toggle applies the forge's unrestrained preamble + refusal-word bias; off = the raw model).";
   load(); renderAll(); syncMode();
   if (!history.length) addMsg("assistant", "Agent mode on: point Workspace at a project folder, then ask for work — inspect files, search code, run commands, check the web. Specialist chat mode (Mode dropdown) is the plain local-model chat.");
   checkServer().then(ok => { if (!ok){ const t = setInterval(async () => { if (await checkServer()) clearInterval(t); }, 5000); } });
@@ -1756,33 +1761,35 @@ def build_chat_html(base_url: str, model: str, preamble: str = "",
 # Mini-agent mode for the human chat page: the local model drives real tools
 # (workspace files, search, shell, web) through this loopback server. Specialist
 # preset mode stays the plain chat path; agent mode uses its own plain system
-# prompt. File tools are confined to the workspace folder the user picked in
-# the page; run_command runs in that folder with the user's own PATH (forges,
-# git, rg, python...). Loopback only — nothing here is reachable off this PC.
+# prompt. Reads (list/read/search/analyze_image) may go anywhere on this PC;
+# writes (write_file/patch_file, attachments) are confined to the workspace
+# folder the user picked in the page; run_command runs in that folder with
+# the user's own PATH (forges, git, rg, python...). All subprocesses run with
+# CREATE_NO_WINDOW so tools never flash console windows. Loopback only.
 
 AGENT_SYSTEM = """You are a practical coding/work agent running locally for your operator. Be direct and useful: no roleplay, no scene-setting, no narration of yourself.
 
 MANDATORY TOOL USE: any request touching files, folders, code, versions, news or external facts MUST start with a tool call. Never answer those from memory and never guess file names, contents or versions. Your first reply to a work request is a tool call, not text. Keep calling tools until you hold real results, then answer from those results only, briefly, naming what you verified. Read before you change, search before you guess, fetch pages instead of guessing their contents. Verify work with a command or a re-read when it matters. If a tool errors, fix the call or try another route — a tool error is never the final answer, and inventing a result is the worst failure. Never invent file contents, tool results, URLs or command output.
 
 Workspace folder: __WORKSPACE__
-File tools (list_files, read_file, search_files, write_file, patch_file, analyze_image) only work inside this folder. run_command runs in this folder and can use anything on PATH (git, rg, python, project CLIs and forges). web_search / web_fetch reach the internet. Pictures: you are text-only — for any image (attached or in the workspace) call analyze_image, which looks through your Hermes-Vision-Forge vision model by default; read its description and answer from that, never guess what a picture shows.
+READ anywhere: list_files, read_file, search_files and analyze_image accept absolute paths anywhere on this PC (sibling projects, forges, docs) and relative paths against the workspace including .. escapes — go read whatever is relevant. WRITE only inside the workspace: write_file and patch_file outside it are refused, and attachments land in <workspace>/attachments. run_command runs in the workspace folder and can use anything on PATH (git, rg, python, project CLIs and forges) — it can also read anywhere, but keep its writes inside the workspace too. web_search / web_fetch reach the internet. Pictures: you are text-only — for any image (attached or in the workspace) call analyze_image, which looks through your Hermes-Vision-Forge vision model by default; read its description and answer from that, never guess what a picture shows.
 
 Workflow: explore first (list/search/read), act second (write/patch/run), verify last (re-read or run a check). One tool call at a time unless calls are independent. If a tool errors, fix the call or try another route — do not report a tool error as the final answer."""
 
 AGENT_TOOLS = [
-    {"type": "function", "function": {"name": "list_files", "description": "List files and folders in the workspace (recursive, heavy folders skipped).",
-     "parameters": {"type": "object", "properties": {"path": {"type": "string", "description": "Folder inside the workspace, default '.'"}}, "required": []}}},
-    {"type": "function", "function": {"name": "read_file", "description": "Read a text file in the workspace.",
+    {"type": "function", "function": {"name": "list_files", "description": "List files and folders anywhere on this PC (absolute path, or relative to the workspace; heavy folders skipped).",
+     "parameters": {"type": "object", "properties": {"path": {"type": "string", "description": "Folder path, default '.' (the workspace)"}}, "required": []}}},
+    {"type": "function", "function": {"name": "read_file", "description": "Read a text file anywhere on this PC (absolute path, or relative to the workspace).",
      "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}},
-    {"type": "function", "function": {"name": "search_files", "description": "Search workspace text files for a regex pattern; returns matching lines with file and line number.",
-     "parameters": {"type": "object", "properties": {"pattern": {"type": "string"}, "path": {"type": "string", "description": "Subfolder to search, default '.'"}}, "required": ["pattern"]}}},
-    {"type": "function", "function": {"name": "write_file", "description": "Write (create or replace) a text file inside the workspace. Creates parent folders.",
+    {"type": "function", "function": {"name": "search_files", "description": "Search text files for a regex pattern anywhere on this PC; returns matching lines with file and line number.",
+     "parameters": {"type": "object", "properties": {"pattern": {"type": "string"}, "path": {"type": "string", "description": "Folder to search, default '.' (the workspace)"}}, "required": ["pattern"]}}},
+    {"type": "function", "function": {"name": "write_file", "description": "Write (create or replace) a text file. ONLY inside the workspace — writes outside it are refused. Creates parent folders.",
      "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}, "required": ["path", "content"]}}},
-    {"type": "function", "function": {"name": "patch_file", "description": "Replace one exact old_string with new_string in a workspace file. old_string must occur exactly once.",
+    {"type": "function", "function": {"name": "patch_file", "description": "Replace one exact old_string with new_string in a file. ONLY inside the workspace. old_string must occur exactly once.",
      "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "old_string": {"type": "string"}, "new_string": {"type": "string"}}, "required": ["path", "old_string", "new_string"]}}},
     {"type": "function", "function": {"name": "run_command", "description": "Run a shell command in the workspace folder (PATH tools, git, rg, python, project CLIs/forges). Returns combined output, truncated. Timeout in seconds, default 120, max 600.",
      "parameters": {"type": "object", "properties": {"command": {"type": "string"}, "timeout": {"type": "integer"}}, "required": ["command"]}}},
-    {"type": "function", "function": {"name": "analyze_image", "description": "Look at a picture file in the workspace (png/jpg/webp/gif/bmp) with the local vision model (Hermes-Vision-Forge) and get a frank detailed description, or answer the user's specific question about it. Use this FIRST for any picture the user attached or asks about — you cannot see images yourself. Vision and text brains swap in VRAM around this call, so batch picture questions early.",
+    {"type": "function", "function": {"name": "analyze_image", "description": "Look at a picture file anywhere on this PC (absolute path, or relative to the workspace; png/jpg/webp/gif/bmp) with the local vision model (Hermes-Vision-Forge) and get a frank detailed description, or answer the user's specific question about it. Use this FIRST for any picture the user attached or asks about — you cannot see images yourself. Vision and text brains swap in VRAM around this call, so batch picture questions early.",
      "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "prompt": {"type": "string", "description": "Optional specific question about the image"}}, "required": ["path"]}}},
     {"type": "function", "function": {"name": "web_search", "description": "Search the web; returns result titles, URLs and snippets.",
      "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}},
@@ -1795,12 +1802,20 @@ _AGENT_TEXT_EXTS = {".py", ".md", ".txt", ".json", ".toml", ".yaml", ".yml", ".i
 
 
 def _ws_resolve(workspace: Path, path: str = "") -> Path:
-    """Resolve `path` inside the workspace; raise ValueError on escape."""
+    """Resolve `path` inside the workspace; raise ValueError on escape.
+    Used for WRITES only — reads use _read_resolve."""
     base = Path(workspace).resolve()
     target = (base / (path or ".")).resolve() if not Path(path or "").is_absolute() else Path(path).resolve()
     if target != base and base not in target.parents:
-        raise ValueError(f"path is outside the workspace: {path}")
+        raise ValueError(f"path is outside the workspace (writes are confined): {path}")
     return target
+
+
+def _read_resolve(workspace: Path, path: str = "") -> Path:
+    """Resolve a READ path: absolute anywhere on this PC, relative against
+    the workspace (including .. escapes). Reads are not confined."""
+    p = Path(path or ".")
+    return p.resolve() if p.is_absolute() else (Path(workspace).resolve() / p).resolve()
 
 
 def _agent_trunc(text: str, limit: int = 12000) -> str:
@@ -1874,7 +1889,7 @@ def execute_tool(name: str, args: dict, workspace: Path) -> str:
     args = args or {}
     try:
         if name == "list_files":
-            base = _ws_resolve(workspace, str(args.get("path") or "."))
+            base = _read_resolve(workspace, str(args.get("path") or "."))
             if not base.is_dir():
                 return f"ERROR: not a folder: {args.get('path')}"
             lines = []
@@ -1892,14 +1907,14 @@ def execute_tool(name: str, args: dict, workspace: Path) -> str:
                     dirs[:] = []
             return "\n".join(lines) or "(empty folder)"
         if name == "read_file":
-            p = _ws_resolve(workspace, str(args.get("path") or ""))
+            p = _read_resolve(workspace, str(args.get("path") or ""))
             if not p.is_file():
                 return f"ERROR: no such file: {args.get('path')}"
             if p.suffix.lower() not in _AGENT_TEXT_EXTS and p.suffix:
                 return f"ERROR: not a text file: {args.get('path')}"
             return _agent_trunc(p.read_text(encoding="utf-8", errors="replace"), 9000)
         if name == "search_files":
-            base = _ws_resolve(workspace, str(args.get("path") or "."))
+            base = _read_resolve(workspace, str(args.get("path") or "."))
             rx = re.compile(str(args.get("pattern") or ""), re.I)
             hits = []
             for root, dirs, files in os.walk(base):
@@ -1943,11 +1958,12 @@ def execute_tool(name: str, args: dict, workspace: Path) -> str:
             except (TypeError, ValueError):
                 timeout = 120
             proc = subprocess.run(cmd, shell=True, cwd=str(workspace), capture_output=True, text=True,
-                                  encoding="utf-8", errors="replace", timeout=timeout)
+                                  encoding="utf-8", errors="replace", timeout=timeout,
+                                  **({"creationflags": _NO_WINDOW} if os.name == "nt" else {}))
             out = (proc.stdout or "") + (("\n[stderr]\n" + proc.stderr) if proc.stderr else "")
             return _agent_trunc(f"exit {proc.returncode}\n{out}", 12000)
         if name == "analyze_image":
-            p = _ws_resolve(workspace, str(args.get("path") or ""))
+            p = _read_resolve(workspace, str(args.get("path") or ""))
             if p.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}:
                 return f"ERROR: not an image file: {args.get('path')}"
             if not p.is_file():
@@ -2005,7 +2021,8 @@ def pick_folder_dialog() -> str:
               "p = filedialog.askdirectory(title='Pick workspace folder')\n"
               "r.destroy(); print(p or '')")
     try:
-        proc = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=600)
+        proc = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=600,
+                              **({"creationflags": _NO_WINDOW} if os.name == "nt" else {}))
         return (proc.stdout or "").strip().splitlines()[-1].strip() if (proc.stdout or "").strip() else ""
     except Exception:
         return ""
@@ -2208,7 +2225,7 @@ def ensure_chat_server(page_path) -> str | None:
            "BACKROOM_CHAT_PORT": str(port)}
     kwargs: dict = {}
     if os.name == "nt":
-        kwargs["creationflags"] = 0x00000008 | 0x00000200  # DETACHED | NEW PROCESS GROUP
+        kwargs["creationflags"] = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED | NEW PROCESS GROUP | NO WINDOW
         kwargs["close_fds"] = True
     try:
         with open(LOGS_DIR / "chat-server.log", "ab") as log_file:
@@ -2609,7 +2626,8 @@ def download_file(url: str, dest: Path, expected_size: int | None = None) -> Pat
         if curl:
             log(f"downloading {dest.name} ({url}) — resumable...")
             subprocess.run([curl, "-fL", "-C", "-", "--retry", "5", "--retry-delay", "5",
-                            "-o", str(part), url], check=True)
+                            "-o", str(part), url], check=True,
+                           **({"creationflags": _NO_WINDOW} if os.name == "nt" else {}))
         else:
             log(f"downloading {dest.name} ({url})...")
             urllib.request.urlretrieve(url, part)

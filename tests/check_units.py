@@ -920,8 +920,18 @@ def agent_tools():
     check("agent patch_file replaces once",
           "patched" in backroom.execute_tool("patch_file", {"path": "sub/a.txt", "old_string": "hello", "new_string": "hi"}, tmp)
           and "hi agent" in backroom.execute_tool("read_file", {"path": "sub/a.txt"}, tmp))
-    escape = backroom.execute_tool("read_file", {"path": "../outside.txt"}, tmp)
-    check("agent file tools confined to workspace", escape.startswith("ERROR") and "outside the workspace" in escape)
+    outside_dir = Path(_tf.mkdtemp())
+    outside = outside_dir / "outside.txt"
+    outside.write_text("outside body\n", encoding="utf-8")
+    check("agent reads anywhere (absolute + .. relative)",
+          backroom.execute_tool("read_file", {"path": str(outside)}, tmp) == "outside body\n"
+          and backroom.execute_tool("read_file", {"path": os.path.relpath(outside, tmp)}, tmp) == "outside body\n")
+    refused_write = backroom.execute_tool("write_file", {"path": str(outside), "content": "hacked"}, tmp)
+    check("agent writes confined to workspace (outside refused, file untouched)",
+          refused_write.startswith("ERROR") and "outside the workspace" in refused_write
+          and outside.read_text(encoding="utf-8") == "outside body\n")
+    check("agent search reads outside the workspace",
+          "outside" in backroom.execute_tool("search_files", {"pattern": "outside body", "path": str(outside_dir)}, tmp))
     ran = backroom.execute_tool("run_command", {"command": f"{sys.executable} -c \"print(40 + 2)\""}, tmp)
     check("agent run_command executes in workspace", "42" in ran and "exit 0" in ran)
     calls = {"n": 0}
