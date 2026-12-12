@@ -38,6 +38,7 @@ from __future__ import annotations
 import argparse
 import base64
 import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hashlib
 import json
 import os
@@ -80,6 +81,12 @@ VISION_PORT = 8080
 VISION_BASE_URL = f"http://127.0.0.1:{VISION_PORT}/v1"
 VISION_ALIAS = "hermes-vision-specialist"
 
+# The human chat page is served over loopback HTTP (not file://): modern
+# Chromium blocks file-origin pages from fetching loopback APIs (local-network
+# access rules), while an http://127.0.0.1 page origin is same-class as the
+# API and always connects. Detached tiny server, see ensure_chat_server().
+CHAT_PORT_DEFAULT = 8082
+
 LLAMA_TAG = "b13056"  # same pin proven on the maintainer rig by Hermes-Vision-Forge
 LLAMA_ZIP_NAME = f"llama-{LLAMA_TAG}-bin-win-vulkan-x64.zip"
 LLAMA_ZIP_URL = f"https://github.com/ggml-org/llama.cpp/releases/download/{LLAMA_TAG}/{LLAMA_ZIP_NAME}"
@@ -88,6 +95,7 @@ LLAMA_ZIP_SIZE = 38717198
 
 RECORD_PATH = RUNTIME_DIR / "install.json"
 SERVER_STATE_PATH = RUNTIME_DIR / "server.json"
+CHAT_STATE_PATH = RUNTIME_DIR / "chat-server.json"
 GPU_LOCK_PATH = RUNTIME_DIR / "gpu.lock"
 LEASE_DIR = RUNTIME_DIR / "leases"
 FORGE_LOG = Path(os.environ.get("BACKROOM_LOG_FILE") or (LOGS_DIR / "backroom.log"))
@@ -1451,8 +1459,10 @@ async function checkServer(){
   try{
     const r = await fetch(CONFIG.baseUrl + "/models", {headers:{"Accept":"application/json"}});
     setStatus(r.ok, r.ok ? ("connected · " + CONFIG.model) : ("server answered HTTP " + r.status));
+    return r.ok;
   }catch(e){
     setStatus(false, "not connected — run START-BACKROOM.bat, then reload this page");
+    return false;
   }
 }
 function stripThink(t){ return t.replace(/<think>[\s\S]*?(<\/think>|$)/g, ""); }
@@ -1538,8 +1548,9 @@ $("maxTokens").addEventListener("change", save);
     "The model server sleeps after 15 min idle to free VRAM; the first message after that reloads it (slow from a hard drive). " +
     "Conversation is kept in this browser only (Clear wipes it). The Backroom preset toggle applies the forge's unrestrained preamble + refusal-word bias; turn it off for the raw model.";
   load(); renderAll();
-  if (!history.length) addMsg("assistant", "Connected straight to the local Backroom model. Type below and press Enter.\n\nRaw model vs preset: with the preset on (default) the model runs under the forge's specialist preamble and sampling; turn it off for plain raw-model answers. Either way it is the same uncensored local brain.");
-  checkServer(); inputEl.focus();
+  if (!history.length) addMsg("assistant", "Connected straight to the local Backroom model. Type below and press Enter.\n\nRaw model vs preset: with the preset on (default) the model runs under the forge's specialist preamble and sampling; turn it off for plain raw-model answers. Either way it is the same local brain — nothing leaves this PC.");
+  checkServer().then(ok => { if (!ok){ const t = setInterval(async () => { if (await checkServer()) clearInterval(t); }, 5000); } });
+  inputEl.focus();
 })();
 </script>
 </body></html>
@@ -1573,11 +1584,128 @@ def build_chat_html(base_url: str, model: str, preamble: str = "",
     return _CHAT_HTML.replace("__BACKROOM_CONFIG__", encoded)
 
 
+def make_chat_server(page_path, port: int):
+    """Loopback HTTP server that serves the generated chat page at / (and
+    /chat.html) and nothing else — no directory listing, no other files from
+    .runtime/. The page file is re-read per request, so regenerating it (next
+    `chat` run, new preset) takes effect on reload without a restart."""
+    page_path = Path(page_path)
+
+    class _Handler(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 - http.server naming
+            route = self.path.split("?", 1)[0]
+            if route in ("/", "/chat.html"):
+                try:
+                    body = page_path.read_bytes()
+                except Exception:
+                    body = b"chat page not generated yet - run: python backroom.py chat"
+                code, ctype = 200, "text/html; charset=utf-8"
+            else:
+                body = b'{"error":{"message":"File Not Found","type":"not_found_error","code":404}}'
+                code, ctype = 404, "application/json"
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format, *args):  # keep chat-server.log quiet
+            pass
+
+    return ThreadingHTTPServer(("127.0.0.1", int(port)), _Handler)
+
+
+def chat_port() -> int:
+    return _env_int("BACKROOM_CHAT_PORT", CHAT_PORT_DEFAULT)
+
+
+def _chat_serving(port: int) -> bool:
+    """True when our chat page server (not just anything) answers on port."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=3) as resp:
+            return resp.status == 200 and b"Backroom chat" in resp.read(4096)
+    except Exception:
+        return False
+
+
+def ensure_chat_server(page_path) -> str | None:
+    """Serve the chat page detached on loopback HTTP; return its URL, or None
+    when the port is held by something else (caller falls back to file://).
+    Detached like the llama-server spawn, so it survives the launcher window
+    closing; `stop` kills it via the recorded pid (python image check)."""
+    port = chat_port()
+    url = f"http://127.0.0.1:{port}/"
+    if _chat_serving(port):
+        return url
+    if port_listening(port):
+        log(f"port {port} is held by another program — chat page will open as a file instead")
+        return None
+    LOGS_DIR.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "BACKROOM_CHAT_PAGE": str(Path(page_path).resolve()),
+           "BACKROOM_CHAT_PORT": str(port)}
+    kwargs: dict = {}
+    if os.name == "nt":
+        kwargs["creationflags"] = 0x00000008 | 0x00000200  # DETACHED | NEW PROCESS GROUP
+        kwargs["close_fds"] = True
+    try:
+        with open(LOGS_DIR / "chat-server.log", "ab") as log_file:
+            proc = subprocess.Popen(
+                [sys.executable, str(Path(__file__).resolve()), "chat-serve"],
+                stdout=log_file, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                cwd=str(ROOT), env=env, **kwargs)
+    except Exception as e:
+        log(f"could not start the chat page server ({type(e).__name__}: {e}) — file fallback")
+        return None
+    CHAT_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    write_text_atomic(CHAT_STATE_PATH, json.dumps(
+        {"pid": proc.pid, "port": port, "page": str(Path(page_path).resolve()),
+         "started_at": datetime.now().isoformat(timespec="seconds"), "by": "backroom-forge"}, indent=2))
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            log("chat page server exited early — file fallback (see logs/chat-server.log)")
+            return None
+        if _chat_serving(port):
+            log(f"chat page server up (pid {proc.pid}) at {url}")
+            return url
+        time.sleep(0.5)
+    log("chat page server did not answer in 15s — file fallback")
+    return None
+
+
+def stop_chat_server() -> None:
+    """Stop the detached chat page server (only the python pid we recorded)."""
+    try:
+        rec = json.loads(CHAT_STATE_PATH.read_text(encoding="utf-8"))
+        pid = int(rec.get("pid") or 0)
+    except Exception:
+        pid = 0
+    CHAT_STATE_PATH.unlink(missing_ok=True)
+    if pid and "python" in pid_image(pid).lower():
+        run(["taskkill", "/PID", str(pid), "/F"], timeout=30)
+        log(f"chat page server stopped (pid {pid})")
+
+
+def cmd_chat_serve(args) -> int:
+    """Foreground loop loopback page server — only ever run detached by
+    ensure_chat_server(). Serves until killed (`stop` / STOP-BACKROOM.bat)."""
+    page = Path(os.environ.get("BACKROOM_CHAT_PAGE") or (RUNTIME_DIR / "chat.html"))
+    server = make_chat_server(page, chat_port())
+    log(f"serving chat page {page} on http://127.0.0.1:{chat_port()}/")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
 def cmd_chat(args) -> int:
     """Start (or wake/adopt) the text brain, regenerate the chat page from
-    the current preset, and open it in the default browser. The page is a
-    plain file talking to the loopback API — the llama-server stays detached
-    after this command exits, so closing the launcher window is fine."""
+    the current preset, serve it on loopback HTTP (detached, like the model
+    server), and open it in the default browser. Served over http://127.0.0.1
+    rather than file:// because Chromium-based browsers block file-origin
+    pages from fetching loopback APIs; the file path stays as a fallback."""
     os.environ.pop("BACKROOM_NO_AUTOSTART", None)
     log(ensure_text())
     preset = {} if getattr(args, "no_preset", False) else preset_for(True)
@@ -1589,7 +1717,8 @@ def cmd_chat(args) -> int:
     out = RUNTIME_DIR / "chat.html"
     out.parent.mkdir(parents=True, exist_ok=True)
     write_text_atomic(out, html)
-    uri = out.resolve().as_uri()
+    served = ensure_chat_server(out)
+    uri = served or out.resolve().as_uri()
     log(f"chat page: {uri}")
     log(f"API endpoint {BASE_URL} is not a website — opening it in a browser shows an error; use the chat page above")
     if not getattr(args, "no_open", False):
@@ -3399,6 +3528,7 @@ def main(argv=None) -> int:
     pc = sub.add_parser("chat", help="start the text brain and open a minimal human chat page in the browser")
     pc.add_argument("--no-open", action="store_true", help="generate the page but do not open a browser (scripts/tests)")
     pc.add_argument("--no-preset", action="store_true", help="bake the page preset-off (raw model; the page toggle can still turn it on only if a preamble is baked in — it is not)")
+    sub.add_parser("chat-serve", help=argparse.SUPPRESS)  # internal: detached page server, spawned by `chat`
     sub.add_parser("stop", help="stop the text brain and free VRAM")
     sub.add_parser("start-vision", help="start the Hermes-Vision-Forge server (127.0.0.1:8080)")
     sub.add_parser("stop-vision", help="stop the vision server")
@@ -3447,11 +3577,15 @@ def main(argv=None) -> int:
             os.environ.pop("BACKROOM_NO_AUTOSTART", None)
             log(ensure_text())
             return 0
+        if args.cmd == "chat-serve":
+            return cmd_chat_serve(args)
         if args.cmd == "chat":
             return cmd_chat(args)
         if args.cmd == "stop":
             with GpuLock():
-                return stop_text_server()
+                rc = stop_text_server()
+                stop_chat_server()
+                return rc
         if args.cmd == "start-vision":
             with GpuLock():
                 return start_vision_server()

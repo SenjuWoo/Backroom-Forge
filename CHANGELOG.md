@@ -8,8 +8,11 @@ page into `.runtime/chat.html` from the current preset (preamble,
 sampling, server-resolved logit bias), and opens it in the default
 browser. Streaming replies, Stop/Clear, temperature and max-reply
 controls, a preset on/off toggle (off = raw model), and thinking-off so
-reasoning tokens cannot eat the reply. No extra server — the page talks
-straight to the loopback API. This closes the "the website says File Not
+reasoning tokens cannot eat the reply. The page is served detached on
+`http://127.0.0.1:8082/` (a `file://` page gets blocked by browsers from
+fetching the loopback API; `stop` takes the page server down with the
+model). No extra server beyond that tiny loopback page server — the page
+talks straight to the loopback API. This closes the "the website says File Not
 Found" trap: `127.0.0.1:8081` is API-only, and the launcher/docs now say
 so. `start`/`stop`, the MCP surface, and the GPU lifecycle are unchanged.
 

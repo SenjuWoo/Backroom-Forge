@@ -834,13 +834,15 @@ def chat_command():
     import contextlib
     import io
     import types
-    saved = (backroom.RUNTIME_DIR, backroom.ensure_text, backroom.preset_for, backroom.resolve_logit_bias)
+    saved = (backroom.RUNTIME_DIR, backroom.ensure_text, backroom.preset_for,
+             backroom.resolve_logit_bias, backroom.ensure_chat_server)
     tmp = Path(_tf.mkdtemp())
     backroom.RUNTIME_DIR = tmp
     backroom.ensure_text = lambda *a, **k: "stubbed up"
     backroom.preset_for = lambda use_preset=True: {"preamble": "PREAMBLE-X", "sampling": {"temperature": 0.9, "top_p": 0.95},
                                                    "logit_bias": [{"text": "safety", "value": -3}]}
     backroom.resolve_logit_bias = lambda url, entries, report=None: {"999": -3.0}
+    backroom.ensure_chat_server = lambda page: None  # force the file:// fallback in these checks
     try:
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -856,10 +858,42 @@ def chat_command():
         check("chat cmd --no-preset: raw page (no preamble, no bias)",
               code == 0 and "PREAMBLE-X" not in html and '"logitBias": {}' in html)
     finally:
-        backroom.RUNTIME_DIR, backroom.ensure_text, backroom.preset_for, backroom.resolve_logit_bias = saved
+        backroom.RUNTIME_DIR, backroom.ensure_text, backroom.preset_for, backroom.resolve_logit_bias, backroom.ensure_chat_server = saved
 
 
 chat_command()
+
+
+def chat_server():
+    import urllib.error
+    import urllib.request
+    tmp = Path(_tf.mkdtemp())
+    page = tmp / "chat.html"
+    page.write_text("<title>Backroom chat</title>PAGE-BODY", encoding="utf-8")
+    srv = backroom.make_chat_server(page, 0)
+    port = srv.server_address[1]
+    th = threading.Thread(target=srv.serve_forever, daemon=True)
+    th.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as r:
+            body = r.read().decode("utf-8", "replace")
+            status = r.status
+        check("chat server: / serves the page", status == 200 and "PAGE-BODY" in body)
+        page.write_text("<title>Backroom chat</title>PAGE-V2", encoding="utf-8")
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/chat.html", timeout=5) as r:
+            body2 = r.read().decode("utf-8", "replace")
+        check("chat server: regenerated page picked up without restart", "PAGE-V2" in body2)
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/install.json", timeout=5)
+            check("chat server: other paths 404 (no .runtime files served)", False)
+        except urllib.error.HTTPError as e:
+            check("chat server: other paths 404 (no .runtime files served)", e.code == 404)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+chat_server()
 
 
 mcp_handshake()

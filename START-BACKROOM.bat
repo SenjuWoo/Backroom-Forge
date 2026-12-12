@@ -8,3 +8,5 @@ echo (127.0.0.1:8081 is the model API, not a website - ignore any error there.)
 echo.
 echo Chat page opened in your browser. You can close this window - the model
 echo keeps running in the background. STOP-BACKROOM.bat frees the VRAM.
+echo (If anything above failed, this window stays open so you can read it.)
+pause

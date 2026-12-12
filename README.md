@@ -122,7 +122,7 @@ a copy installed by another tool is never overwritten or removed.
 | `python backroom.py test` | Re-run the live probe suite (`--quick` skips the drafting probe, `--vision` adds a vision probe) |
 | `python backroom.py doctor` | Self-check: runtime, model hash, preset bias, ports, VRAM, every app's registration and skill copy (`--json`; exit 1 on FAIL) |
 | `python backroom.py start` / `stop` | Start the text-brain server (127.0.0.1:8081; wakes an asleep brain, swaps a resident vision server out first, waits for a vision load in progress) / stop it and free the VRAM |
-| `python backroom.py chat` | Start/wake the text brain and open a minimal browser chat page for talking to the model yourself (streaming, temperature / max-reply controls, preset on/off toggle). `--no-open` only generates the page; `--no-preset` bakes it raw-model. `START-BACKROOM.bat` runs this |
+| `python backroom.py chat` | Start/wake the text brain and open a minimal browser chat page for talking to the model yourself (streaming, temperature / max-reply controls, preset on/off toggle), served at `http://127.0.0.1:8082/`. `--no-open` only generates the page; `--no-preset` bakes it raw-model. `START-BACKROOM.bat` runs this |
 | `python backroom.py start-vision` / `stop-vision` | Start/stop the Hermes-Vision-Forge server (127.0.0.1:8080) |
 | `python backroom.py status` | GPU, footprint estimate, server states, per-app registration (registered / STALE / missing); `--json` for tools |
 | `python backroom.py configure` / `restore` | (Un)register the MCP server + routing skill in every AI app; `configure` also repairs entries left pointing at a moved folder |
