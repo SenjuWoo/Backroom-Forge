@@ -15,7 +15,7 @@ frontier model.
 
 Stdlib-only, single file. Subcommands:
   install | start | stop | start-vision | stop-vision | status | doctor |
-  test | ask | configure | restore | mcp | bundle
+  test | ask | chat | configure | restore | mcp | bundle
 
 Every text consult runs under the bundled native-reasoning preset by default
 (presets/backroom-specialist.json — the WooJuice character-RP preset adapted
@@ -70,7 +70,7 @@ RUNTIME_DIR = ROOT / ".runtime"
 LOGS_DIR = ROOT / "logs"
 TESTS_OUT = ROOT / "tests_out"
 
-VERSION = "0.2.7"
+VERSION = "0.2.8"
 PORT = 8081
 DEFAULT_BASE_URL = f"http://127.0.0.1:{PORT}/v1"
 BASE_URL = os.environ.get("BACKROOM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
@@ -1356,6 +1356,251 @@ def _first_content(resp, base_url: str) -> str:
         return strip_think(resp["choices"][0]["message"].get("content") or "")
     except (KeyError, IndexError, TypeError, AttributeError):
         raise RuntimeError(f"empty or malformed chat response from {base_url}: {str(resp)[:300]}") from None
+
+
+# ------------------------------------------------------------------ chat page
+# A minimal human-facing chat page for talking to the text brain yourself —
+# the llama-server itself is API-only (opening http://127.0.0.1:8081/ in a
+# browser gets a 404/415 JSON error, which is normal, not a failure). The page
+# is generated fresh by `chat` (preset + resolved logit bias baked in) into
+# .runtime/chat.html and talks straight to the loopback API; llama-server's
+# CORS-allows-all-origins makes the file:// origin work. No extra server.
+
+_CHAT_HTML = r"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backroom chat</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,Segoe UI,Arial,sans-serif;background:#111;color:#e8e8e8;display:flex;flex-direction:column;height:100vh}
+header{padding:10px 14px;border-bottom:1px solid #333;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+header .t{font-weight:700;font-size:17px}
+#status{font-size:13px;color:#aaa}
+#status .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#888;margin-right:5px}
+#status.up .dot{background:#4caf50}#status.down .dot{background:#e5484d}
+.controls{display:flex;flex-wrap:wrap;gap:14px;align-items:center;font-size:13px;color:#bbb}
+button{background:#2a2a2a;color:#eee;border:1px solid #555;border-radius:6px;padding:6px 14px;cursor:pointer;font-size:14px}
+button:hover{background:#3a3a3a}button:disabled{opacity:.45;cursor:default}
+select,input[type=number]{background:#2a2a2a;color:#eee;border:1px solid #555;border-radius:6px;padding:4px 6px}
+#msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px}
+.msg{max-width:880px;width:fit-content;padding:9px 13px;border-radius:10px;white-space:pre-wrap;word-break:break-word}
+.msg.user{align-self:flex-end;background:#24507a}
+.msg.assistant{align-self:flex-start;background:#222;border:1px solid #383838}
+.msg.error{align-self:flex-start;background:#5a2326;border:1px solid #8a353b}
+.msg .who{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#999;margin-bottom:3px}
+.msg details{margin-bottom:6px;color:#999;font-size:13px}
+footer{border-top:1px solid #333;padding:10px 14px;display:flex;gap:8px;align-items:flex-end}
+textarea{flex:1;background:#1b1b1b;color:#eee;border:1px solid #555;border-radius:8px;padding:9px 11px;font:inherit;resize:vertical;min-height:44px;max-height:180px}
+.note{padding:0 14px 8px;font-size:12px;color:#777}
+</style></head><body>
+<header>
+  <span class="t">Backroom chat</span>
+  <span id="status"><span class="dot"></span><span id="statusText">checking server…</span></span>
+  <span class="controls">
+    <label><input type="checkbox" id="preset"> Backroom preset</label>
+    <label>Temp <input type="range" id="temp" min="0" max="1.5" step="0.05" value="0.9"> <span id="tempVal">0.9</span></label>
+    <label>Max reply
+      <select id="maxTokens"><option>1024</option><option selected>2048</option><option>4096</option><option>8192</option></select>
+    </label>
+    <button id="clear" type="button">Clear</button>
+  </span>
+</header>
+<div id="msgs"></div>
+<footer>
+  <textarea id="input" placeholder="Message the local model…  (Enter sends, Shift+Enter = new line)" rows="2"></textarea>
+  <button id="send" type="button">Send</button>
+  <button id="stop" type="button" disabled>Stop</button>
+</footer>
+<div class="note" id="note"></div>
+<script>
+const CONFIG = __BACKROOM_CONFIG__;
+const $ = id => document.getElementById(id);
+const msgsEl = $("msgs"), inputEl = $("input"), sendBtn = $("send"), stopBtn = $("stop");
+let history = [], controller = null;
+function save(){ try{ localStorage.setItem("backroom-chat-v1", JSON.stringify({history, preset:$("preset").checked, temp:$("temp").value, maxTokens:$("maxTokens").value})); }catch(e){} }
+function load(){
+  try{
+    const s = JSON.parse(localStorage.getItem("backroom-chat-v1") || "null");
+    if (!s) return false;
+    if (Array.isArray(s.history)) history = s.history;
+    if (typeof s.preset === "boolean") $("preset").checked = s.preset;
+    if (s.temp) $("temp").value = s.temp;
+    if (s.maxTokens) $("maxTokens").value = String(s.maxTokens);
+    return true;
+  }catch(e){ return false; }
+}
+function addMsg(role, text){
+  const d = document.createElement("div"); d.className = "msg " + role;
+  const who = document.createElement("div"); who.className = "who";
+  who.textContent = role === "user" ? "You" : (role === "error" ? "Error" : "Backroom");
+  const body = document.createElement("div"); body.textContent = text;
+  d.appendChild(who); d.appendChild(body); msgsEl.appendChild(d);
+  msgsEl.scrollTop = msgsEl.scrollHeight;
+  return body;
+}
+function renderAll(){
+  msgsEl.innerHTML = "";
+  for (const m of history) addMsg(m.role, m.content);
+}
+function setStatus(up, text){
+  $("status").className = up === null ? "" : (up ? "up" : "down");
+  $("statusText").textContent = text;
+}
+async function checkServer(){
+  try{
+    const r = await fetch(CONFIG.baseUrl + "/models", {headers:{"Accept":"application/json"}});
+    setStatus(r.ok, r.ok ? ("connected · " + CONFIG.model) : ("server answered HTTP " + r.status));
+  }catch(e){
+    setStatus(false, "not connected — run START-BACKROOM.bat, then reload this page");
+  }
+}
+function stripThink(t){ return t.replace(/<think>[\s\S]*?(<\/think>|$)/g, ""); }
+async function send(){
+  const text = inputEl.value.trim();
+  if (!text || controller) return;
+  inputEl.value = "";
+  history.push({role:"user", content:text}); renderAll(); save();
+  const body = addMsg("assistant", "");
+  const presetOn = $("preset").checked && !!CONFIG.preamble;
+  const messages = [];
+  if (presetOn) messages.push({role:"system", content:CONFIG.preamble});
+  for (const m of history) messages.push(m);
+  const payload = {model:CONFIG.model, messages, stream:true,
+    temperature:parseFloat($("temp").value), top_p: presetOn ? CONFIG.topP : 0.95,
+    max_tokens:parseInt($("maxTokens").value, 10),
+    chat_template_kwargs:{enable_thinking:false}};
+  if (presetOn && CONFIG.logitBias && Object.keys(CONFIG.logitBias).length) payload.logit_bias = CONFIG.logitBias;
+  controller = new AbortController();
+  sendBtn.disabled = true; stopBtn.disabled = false;
+  const t0 = Date.now(); let gotText = false, acc = "", reasoning = "";
+  let waitTimer = setInterval(() => { if (!gotText) body.textContent = "waiting for the model… " + Math.round((Date.now()-t0)/1000) + "s (a cold or just-woken model reloads its weights — this can take a minute)"; }, 1000);
+  try{
+    const r = await fetch(CONFIG.baseUrl + "/chat/completions", {method:"POST", signal:controller.signal,
+      headers:{"Content-Type":"application/json", "Accept":"text/event-stream"}, body:JSON.stringify(payload)});
+    if (!r.ok){ const t = await r.text(); throw new Error("HTTP " + r.status + ": " + t.slice(0, 300)); }
+    body.textContent = "…";
+    const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "";
+    while (true){
+      const {done, value} = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, {stream:true});
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0){
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line.startsWith("data:")) continue;
+        const data = line.slice(5).trim();
+        if (data === "[DONE]") continue;
+        let obj; try{ obj = JSON.parse(data); }catch(e){ continue; }
+        const ch = (obj.choices || [])[0] || {}, delta = ch.delta || ch.message || {};
+        if (delta.reasoning_content) reasoning += delta.reasoning_content;
+        if (delta.content){ acc += delta.content; gotText = true; body.textContent = stripThink(acc); msgsEl.scrollTop = msgsEl.scrollHeight; }
+      }
+    }
+    const finalText = stripThink(acc).trim();
+    if (finalText){ history.push({role:"assistant", content:finalText}); body.textContent = finalText; }
+    else if (reasoning.trim()){ body.textContent = "(the model spent its whole reply budget thinking — raise Max reply)"; }
+    else { body.textContent = "(empty reply — raise Max reply and try again)"; }
+    if (reasoning.trim() && finalText){
+      const det = document.createElement("details"); det.style.marginBottom = "6px";
+      const sum = document.createElement("summary"); sum.textContent = "reasoning (hidden from the saved reply)";
+      const pre = document.createElement("div"); pre.style.whiteSpace = "pre-wrap"; pre.textContent = reasoning;
+      det.appendChild(sum); det.appendChild(pre); body.parentElement.insertBefore(det, body);
+    }
+    save();
+  }catch(e){
+    if (e.name === "AbortError"){
+      const partial = stripThink(acc).trim();
+      body.textContent = partial || "(stopped)";
+      if (partial){ history.push({role:"assistant", content:partial}); save(); }
+    }else{
+      body.remove();
+      addMsg("error", e.message + "\n\nCould not reach the model at " + CONFIG.baseUrl + ". Run START-BACKROOM.bat (or python backroom.py start), wait for it to say the server is up, then press Send again.");
+    }
+  }finally{
+    clearInterval(waitTimer); controller = null;
+    sendBtn.disabled = false; stopBtn.disabled = true; inputEl.focus();
+  }
+}
+$("send").onclick = () => { save(); send(); };
+$("stop").onclick = () => { if (controller) controller.abort(); };
+$("clear").onclick = () => { if (controller) return; history = []; renderAll(); save(); inputEl.focus(); };
+inputEl.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey){ e.preventDefault(); save(); send(); } });
+$("temp").addEventListener("input", e => { $("tempVal").textContent = Number(e.target.value).toFixed(2).replace(/0$/, ""); save(); });
+$("preset").addEventListener("change", save);
+$("maxTokens").addEventListener("change", save);
+(function init(){
+  $("preset").checked = !!CONFIG.preamble;
+  $("preset").disabled = !CONFIG.preamble;
+  $("temp").value = CONFIG.temperature; $("tempVal").textContent = CONFIG.temperature;
+  $("note").textContent = "Direct local chat with " + CONFIG.model + " at " + CONFIG.baseUrl + " — no cloud, nothing leaves this PC. " +
+    "That address is an API endpoint, not a website: opening it in the browser shows an error, which is normal. " +
+    "The model server sleeps after 15 min idle to free VRAM; the first message after that reloads it (slow from a hard drive). " +
+    "Conversation is kept in this browser only (Clear wipes it). The Backroom preset toggle applies the forge's unrestrained preamble + refusal-word bias; turn it off for the raw model.";
+  load(); renderAll();
+  if (!history.length) addMsg("assistant", "Connected straight to the local Backroom model. Type below and press Enter.\n\nRaw model vs preset: with the preset on (default) the model runs under the forge's specialist preamble and sampling; turn it off for plain raw-model answers. Either way it is the same uncensored local brain.");
+  checkServer(); inputEl.focus();
+})();
+</script>
+</body></html>
+"""
+
+
+def build_chat_html(base_url: str, model: str, preamble: str = "",
+                    sampling: dict | None = None, logit_bias: dict | None = None) -> str:
+    """The human chat page with the forge config baked in. Pure (no I/O, no
+    network) so the offline suite can check it; `cmd_chat` resolves the
+    preset bias against the live server first, then calls this."""
+    sampling = sampling or {}
+    try:
+        temperature = float(sampling.get("temperature", 0.9))
+    except (TypeError, ValueError):
+        temperature = 0.9
+    try:
+        top_p = float(sampling.get("top_p", 0.95))
+    except (TypeError, ValueError):
+        top_p = 0.95
+    bias: dict[str, float] = {}
+    for k, v in (logit_bias or {}).items():
+        try:
+            bias[str(k)] = float(v)
+        except (TypeError, ValueError):
+            continue
+    config = {"baseUrl": str(base_url).rstrip("/"), "model": str(model),
+              "preamble": str(preamble or ""), "temperature": temperature,
+              "topP": top_p, "logitBias": bias}
+    encoded = json.dumps(config, ensure_ascii=False).replace("</", "<\\/")
+    return _CHAT_HTML.replace("__BACKROOM_CONFIG__", encoded)
+
+
+def cmd_chat(args) -> int:
+    """Start (or wake/adopt) the text brain, regenerate the chat page from
+    the current preset, and open it in the default browser. The page is a
+    plain file talking to the loopback API — the llama-server stays detached
+    after this command exits, so closing the launcher window is fine."""
+    os.environ.pop("BACKROOM_NO_AUTOSTART", None)
+    log(ensure_text())
+    preset = {} if getattr(args, "no_preset", False) else preset_for(True)
+    bias_report: dict = {}
+    bias = resolve_logit_bias(BASE_URL, preset.get("logit_bias", []), bias_report) if preset else {}
+    html = build_chat_html(BASE_URL, MODEL_ALIAS,
+                           preset.get("preamble", "") if preset else "",
+                           preset.get("sampling", {}) if preset else {}, bias or {})
+    out = RUNTIME_DIR / "chat.html"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    write_text_atomic(out, html)
+    uri = out.resolve().as_uri()
+    log(f"chat page: {uri}")
+    log(f"API endpoint {BASE_URL} is not a website — opening it in a browser shows an error; use the chat page above")
+    if not getattr(args, "no_open", False):
+        import webbrowser
+        if not webbrowser.open(uri):
+            log(f"could not open a browser automatically — open {uri} yourself")
+    print(f"Backroom chat: {uri}")
+    print(f"Model server (API only, not a website): {BASE_URL}  model: {MODEL_ALIAS}")
+    print("Closing this window is fine — the model server keeps running in the background.")
+    print("Stop it (frees ~12 GB VRAM) with STOP-BACKROOM.bat or: python backroom.py stop")
+    return 0
 
 
 # ------------------------------------------------------------------ consult
@@ -3150,7 +3395,10 @@ def main(argv=None) -> int:
     pi.add_argument("--no-test", action="store_true")
     pi.add_argument("--dry-run", action="store_true")
 
-    sub.add_parser("start", help="start the text brain (127.0.0.1:8081)")
+    sub.add_parser("start", help="start the text brain (127.0.0.1:8081, API only — no web page there)")
+    pc = sub.add_parser("chat", help="start the text brain and open a minimal human chat page in the browser")
+    pc.add_argument("--no-open", action="store_true", help="generate the page but do not open a browser (scripts/tests)")
+    pc.add_argument("--no-preset", action="store_true", help="bake the page preset-off (raw model; the page toggle can still turn it on only if a preamble is baked in — it is not)")
     sub.add_parser("stop", help="stop the text brain and free VRAM")
     sub.add_parser("start-vision", help="start the Hermes-Vision-Forge server (127.0.0.1:8080)")
     sub.add_parser("stop-vision", help="stop the vision server")
@@ -3199,6 +3447,8 @@ def main(argv=None) -> int:
             os.environ.pop("BACKROOM_NO_AUTOSTART", None)
             log(ensure_text())
             return 0
+        if args.cmd == "chat":
+            return cmd_chat(args)
         if args.cmd == "stop":
             with GpuLock():
                 return stop_text_server()

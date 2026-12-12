@@ -811,6 +811,57 @@ def mcp_handshake():
         check("mcp status reports stub up", False)
 
 
+# --- human chat page (build_chat_html / cmd_chat) ----------------------------
+_chat_evil = backroom.build_chat_html(
+    "http://127.0.0.1:8081/v1/", "backroom-specialist",
+    preamble='PRE</script><script>alert(1)</script>POST',
+    sampling={"temperature": 0.7, "top_p": 0.9}, logit_bias={123: -5, "456": "-3", "bad": "x"})
+check("chat page: config baked in (base url stripped, model, sampling)",
+      '"baseUrl": "http://127.0.0.1:8081/v1"' in _chat_evil and '"model": "backroom-specialist"' in _chat_evil
+      and '"temperature": 0.7' in _chat_evil and '"topP": 0.9' in _chat_evil)
+check("chat page: preamble cannot break out of the script tag",
+      "</script><script>alert(1)" not in _chat_evil and "<\\/script>" in _chat_evil)
+check("chat page: thinking off (reasoning must not eat the reply)",
+      "enable_thinking:false" in _chat_evil.replace(" ", ""))
+check("chat page: logit bias stringified floats, junk dropped",
+      '"123": -5.0' in _chat_evil and '"456": -3.0' in _chat_evil and '"bad"' not in _chat_evil)
+_chat_raw = backroom.build_chat_html("http://127.0.0.1:8081/v1", "m", sampling={"temperature": "hot"})
+check("chat page: bad sampling falls back, raw mode has no preamble/bias",
+      '"temperature": 0.9' in _chat_raw and '"preamble": ""' in _chat_raw and '"logitBias": {}' in _chat_raw)
+
+
+def chat_command():
+    import contextlib
+    import io
+    import types
+    saved = (backroom.RUNTIME_DIR, backroom.ensure_text, backroom.preset_for, backroom.resolve_logit_bias)
+    tmp = Path(_tf.mkdtemp())
+    backroom.RUNTIME_DIR = tmp
+    backroom.ensure_text = lambda *a, **k: "stubbed up"
+    backroom.preset_for = lambda use_preset=True: {"preamble": "PREAMBLE-X", "sampling": {"temperature": 0.9, "top_p": 0.95},
+                                                   "logit_bias": [{"text": "safety", "value": -3}]}
+    backroom.resolve_logit_bias = lambda url, entries, report=None: {"999": -3.0}
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = backroom.cmd_chat(types.SimpleNamespace(no_open=True, no_preset=False))
+        page = tmp / "chat.html"
+        html = page.read_text(encoding="utf-8") if page.is_file() else ""
+        check("chat cmd: writes page, copies bias, exit 0",
+              code == 0 and "PREAMBLE-X" in html and '"999": -3.0' in html and "Backroom chat:" in buf.getvalue())
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = backroom.cmd_chat(types.SimpleNamespace(no_open=True, no_preset=True))
+        html = page.read_text(encoding="utf-8") if page.is_file() else ""
+        check("chat cmd --no-preset: raw page (no preamble, no bias)",
+              code == 0 and "PREAMBLE-X" not in html and '"logitBias": {}' in html)
+    finally:
+        backroom.RUNTIME_DIR, backroom.ensure_text, backroom.preset_for, backroom.resolve_logit_bias = saved
+
+
+chat_command()
+
+
 mcp_handshake()
 
 

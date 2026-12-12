@@ -122,13 +122,25 @@ a copy installed by another tool is never overwritten or removed.
 | `python backroom.py test` | Re-run the live probe suite (`--quick` skips the drafting probe, `--vision` adds a vision probe) |
 | `python backroom.py doctor` | Self-check: runtime, model hash, preset bias, ports, VRAM, every app's registration and skill copy (`--json`; exit 1 on FAIL) |
 | `python backroom.py start` / `stop` | Start the text-brain server (127.0.0.1:8081; wakes an asleep brain, swaps a resident vision server out first, waits for a vision load in progress) / stop it and free the VRAM |
+| `python backroom.py chat` | Start/wake the text brain and open a minimal browser chat page for talking to the model yourself (streaming, temperature / max-reply controls, preset on/off toggle). `--no-open` only generates the page; `--no-preset` bakes it raw-model. `START-BACKROOM.bat` runs this |
 | `python backroom.py start-vision` / `stop-vision` | Start/stop the Hermes-Vision-Forge server (127.0.0.1:8080) |
 | `python backroom.py status` | GPU, footprint estimate, server states, per-app registration (registered / STALE / missing); `--json` for tools |
 | `python backroom.py configure` / `restore` | (Un)register the MCP server + routing skill in every AI app; `configure` also repairs entries left pointing at a moved folder |
 | `python backroom.py mcp` | The stdio MCP server the apps launch |
 
-Double-click equivalents: `INSTALL.bat`, `START-BACKROOM.bat`,
-`STOP-BACKROOM.bat`. `backroom-forge.cmd` is the console launcher.
+Double-click equivalents: `INSTALL.bat`, `START-BACKROOM.bat` (starts the
+brain and opens the chat page), `STOP-BACKROOM.bat`.
+`backroom-forge.cmd` is the console launcher.
+
+> **Talking to the model yourself:** `START-BACKROOM.bat` (or
+> `python backroom.py chat`) opens a plain chat page in your browser —
+> just a message box, streaming replies, Stop/Clear. The address
+> `http://127.0.0.1:8081/` is the model **API**, not a website: opening it
+> in a browser shows a JSON error (`File Not Found` / gzip), which is
+> normal and means nothing is broken. Closing the launcher window is
+> fine; the model server keeps running in the background until
+> `STOP-BACKROOM.bat`. The page's **Backroom preset** toggle (on by
+> default) applies the forge's preamble + bias; off = the raw model.
 
 ## How it works
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.8 — 2026-12-12
+
+Added a human chat page (`python backroom.py chat`; `START-BACKROOM.bat`
+now runs it): ensures the text brain is up, regenerates a single-file
+page into `.runtime/chat.html` from the current preset (preamble,
+sampling, server-resolved logit bias), and opens it in the default
+browser. Streaming replies, Stop/Clear, temperature and max-reply
+controls, a preset on/off toggle (off = raw model), and thinking-off so
+reasoning tokens cannot eat the reply. No extra server — the page talks
+straight to the loopback API. This closes the "the website says File Not
+Found" trap: `127.0.0.1:8081` is API-only, and the launcher/docs now say
+so. `start`/`stop`, the MCP surface, and the GPU lifecycle are unchanged.
+
 ## 0.2.7 - 2026-12-11
 
 AI-first contract: --json accepted on every command, capabilities and plan on every forge, an opt-in stdio MCP bridge (python forge_mcp.py: plan, capabilities, doctor, run), and an agent-contract test in the suite. Gains `capabilities` and `plan`; the MCP instructions are escalation-only instead of two passes per piece.
