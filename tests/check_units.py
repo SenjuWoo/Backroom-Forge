@@ -813,5 +813,27 @@ def mcp_handshake():
 
 mcp_handshake()
 
+
+def agent_surface():
+    import contextlib
+    import io
+    for argv in (["capabilities"], ["capabilities", "ask"], ["plan", "draft an explicit scene", "--json"]):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = backroom.main(argv)
+        try:
+            doc = json.loads(buf.getvalue())
+        except ValueError:
+            doc = None
+        check(f"cli {' '.join(argv)} -> JSON, exit 0", code == 0 and isinstance(doc, dict))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        backroom.main(["plan", "describe this picture"])
+    check("plan routes an image request to the vision tool",
+          json.loads(buf.getvalue())["matches"][0]["id"] == "mcp:backroom_describe_image")
+
+
+agent_surface()
+
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
