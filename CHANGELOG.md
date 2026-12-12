@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0 — 2026-12-12
+
+The chat page gains Agent mode (now the default): the local model drives
+real tools through the page server — list/read/search/write/patch files
+inside the workspace folder picked in the page, run PATH commands there
+(git, rg, python, forges), and web search/fetch. File tools are confined
+to the workspace; tool output fed to the model is capped so long tasks
+cannot overflow the 8k context. The agent system prompt mandates
+tool-first answers for file/web/version questions (a live probe caught
+the model hallucinating a file listing instead — fixed and re-verified
+end-to-end in a real browser: files + README + web search, and a
+`backroom.py status` run_command probe). Specialist chat mode keeps the
+previous plain preset chat. MCP tools unchanged.
+
 ## 0.3.0 — 2026-12-12
 
 New default model on large cards: `install` with no `--source` now picks

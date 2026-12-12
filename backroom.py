@@ -71,7 +71,7 @@ RUNTIME_DIR = ROOT / ".runtime"
 LOGS_DIR = ROOT / "logs"
 TESTS_OUT = ROOT / "tests_out"
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 PORT = 8081
 DEFAULT_BASE_URL = f"http://127.0.0.1:{PORT}/v1"
 BASE_URL = os.environ.get("BACKROOM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
@@ -1423,7 +1423,10 @@ header .t{font-weight:700;font-size:17px}
 .controls{display:flex;flex-wrap:wrap;gap:14px;align-items:center;font-size:13px;color:#bbb}
 button{background:#2a2a2a;color:#eee;border:1px solid #555;border-radius:6px;padding:6px 14px;cursor:pointer;font-size:14px}
 button:hover{background:#3a3a3a}button:disabled{opacity:.45;cursor:default}
-select,input[type=number]{background:#2a2a2a;color:#eee;border:1px solid #555;border-radius:6px;padding:4px 6px}
+select,input[type=number],input[type=text]{background:#2a2a2a;color:#eee;border:1px solid #555;border-radius:6px;padding:4px 6px}
+#workspace{width:340px;max-width:60vw}
+.msg.tool{align-self:flex-start;background:#1d2b1d;border:1px solid #2f4a2f;font-size:13px;color:#bfe3bf}
+.msg.tool .who{color:#7db87d}
 #msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px}
 .msg{max-width:880px;width:fit-content;padding:9px 13px;border-radius:10px;white-space:pre-wrap;word-break:break-word}
 .msg.user{align-self:flex-end;background:#24507a}
@@ -1439,6 +1442,10 @@ textarea{flex:1;background:#1b1b1b;color:#eee;border:1px solid #555;border-radiu
   <span class="t">Backroom chat</span>
   <span id="status"><span class="dot"></span><span id="statusText">checking server…</span></span>
   <span class="controls">
+    <label>Mode
+      <select id="mode"><option value="agent" selected>Agent (tools)</option><option value="chat">Specialist chat</option></select>
+    </label>
+    <span id="wsWrap"><label>Workspace <input type="text" id="workspace" spellcheck="false"></label></span>
     <label><input type="checkbox" id="preset"> Backroom preset</label>
     <label>Temp <input type="range" id="temp" min="0" max="1.5" step="0.05" value="0.9"> <span id="tempVal">0.9</span></label>
     <label>Max reply
@@ -1459,7 +1466,7 @@ const CONFIG = __BACKROOM_CONFIG__;
 const $ = id => document.getElementById(id);
 const msgsEl = $("msgs"), inputEl = $("input"), sendBtn = $("send"), stopBtn = $("stop");
 let history = [], controller = null;
-function save(){ try{ localStorage.setItem("backroom-chat-v1", JSON.stringify({history, preset:$("preset").checked, temp:$("temp").value, maxTokens:$("maxTokens").value})); }catch(e){} }
+function save(){ try{ localStorage.setItem("backroom-chat-v1", JSON.stringify({history, preset:$("preset").checked, temp:$("temp").value, maxTokens:$("maxTokens").value, mode:$("mode").value, workspace:$("workspace").value})); }catch(e){} }
 function load(){
   try{
     const s = JSON.parse(localStorage.getItem("backroom-chat-v1") || "null");
@@ -1468,13 +1475,15 @@ function load(){
     if (typeof s.preset === "boolean") $("preset").checked = s.preset;
     if (s.temp) $("temp").value = s.temp;
     if (s.maxTokens) $("maxTokens").value = String(s.maxTokens);
+    if (s.mode) $("mode").value = s.mode;
+    if (s.workspace) $("workspace").value = s.workspace;
     return true;
   }catch(e){ return false; }
 }
 function addMsg(role, text){
   const d = document.createElement("div"); d.className = "msg " + role;
   const who = document.createElement("div"); who.className = "who";
-  who.textContent = role === "user" ? "You" : (role === "error" ? "Error" : "Backroom");
+  who.textContent = role === "user" ? "You" : (role === "error" ? "Error" : (role === "tool" ? "Tool" : "Backroom"));
   const body = document.createElement("div"); body.textContent = text;
   d.appendChild(who); d.appendChild(body); msgsEl.appendChild(d);
   msgsEl.scrollTop = msgsEl.scrollHeight;
@@ -1499,9 +1508,60 @@ async function checkServer(){
   }
 }
 function stripThink(t){ return t.replace(/<think>[\s\S]*?(<\/think>|$)/g, ""); }
+async function sendAgent(text){
+  inputEl.value = "";
+  history.push({role:"user", content:text}); renderAll(); save();
+  const body = addMsg("assistant", "working…");
+  const toolEls = new Map();
+  controller = new AbortController();
+  sendBtn.disabled = true; stopBtn.disabled = false;
+  const t0 = Date.now(); let finalText = "";
+  try{
+    const origin = location.origin.startsWith("http") ? location.origin : "http://127.0.0.1:8082";
+    const r = await fetch(origin + "/api/chat", {method:"POST", signal:controller.signal,
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({messages:history, workspace:$("workspace").value.trim(), max_tokens:parseInt($("maxTokens").value, 10)})});
+    if (!r.ok) throw new Error("HTTP " + r.status + ": " + (await r.text()).slice(0, 300));
+    const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "";
+    while (true){
+      const {done, value} = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, {stream:true});
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0){
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line.startsWith("data:")) continue;
+        let ev; try{ ev = JSON.parse(line.slice(5).trim()); }catch(e){ continue; }
+        if (ev.type === "tool_call"){
+          const el = addMsg("tool", "⚙ " + ev.name + " " + JSON.stringify(ev.args || {}).slice(0, 220));
+          toolEls.set(ev.id, el);
+          body.textContent = "working… " + Math.round((Date.now()-t0)/1000) + "s";
+        }else if (ev.type === "tool_result"){
+          const el = toolEls.get(ev.id);
+          if (el) el.textContent += "\n→ " + (ev.result || "");
+          msgsEl.scrollTop = msgsEl.scrollHeight;
+        }else if (ev.type === "text"){
+          finalText = ev.text || ""; body.textContent = stripThink(finalText);
+          msgsEl.appendChild(body.parentElement); msgsEl.scrollTop = msgsEl.scrollHeight;
+        }else if (ev.type === "error"){
+          addMsg("error", ev.text || "agent error");
+        }
+      }
+    }
+    if (finalText.trim()){ history.push({role:"assistant", content:stripThink(finalText)}); body.textContent = stripThink(finalText); }
+    else if (!body.textContent.trim() || body.textContent.startsWith("working")) body.textContent = "(no reply)";
+    save();
+  }catch(e){
+    if (e.name === "AbortError"){ if (body.textContent.startsWith("working")) body.textContent = "(stopped)"; }
+    else addMsg("error", e.message + "\n\nAgent mode talks to the page server (/api/chat). If that failed, restart with START-BACKROOM.bat and use the http://127.0.0.1:8082/ page.");
+  }finally{
+    controller = null; sendBtn.disabled = false; stopBtn.disabled = true; inputEl.focus();
+  }
+}
 async function send(){
   const text = inputEl.value.trim();
   if (!text || controller) return;
+  if ($("mode").value === "agent"){ await sendAgent(text); return; }
   inputEl.value = "";
   history.push({role:"user", content:text}); renderAll(); save();
   const body = addMsg("assistant", "");
@@ -1572,16 +1632,24 @@ inputEl.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey)
 $("temp").addEventListener("input", e => { $("tempVal").textContent = Number(e.target.value).toFixed(2).replace(/0$/, ""); save(); });
 $("preset").addEventListener("change", save);
 $("maxTokens").addEventListener("change", save);
+function syncMode(){
+  const agent = $("mode").value === "agent";
+  $("wsWrap").style.display = agent ? "" : "none";
+  $("preset").closest("label").style.opacity = agent ? "0.45" : "1";
+}
+$("mode").addEventListener("change", () => { syncMode(); save(); });
+$("workspace").addEventListener("change", save);
 (function init(){
   $("preset").checked = !!CONFIG.preamble;
   $("preset").disabled = !CONFIG.preamble;
+  if (CONFIG.defaultWorkspace) $("workspace").value = CONFIG.defaultWorkspace;
   $("temp").value = CONFIG.temperature; $("tempVal").textContent = CONFIG.temperature;
   $("note").textContent = "Direct local chat with " + CONFIG.model + " at " + CONFIG.baseUrl + " — no cloud, nothing leaves this PC. " +
     "That address is an API endpoint, not a website: opening it in the browser shows an error, which is normal. " +
     "The model server sleeps after 15 min idle to free VRAM; the first message after that reloads it (slow from a hard drive). " +
-    "Conversation is kept in this browser only (Clear wipes it). The Backroom preset toggle applies the forge's unrestrained preamble + refusal-word bias; turn it off for the raw model.";
-  load(); renderAll();
-  if (!history.length) addMsg("assistant", "Connected straight to the local Backroom model. Type below and press Enter.\n\nRaw model vs preset: with the preset on (default) the model runs under the forge's specialist preamble and sampling; turn it off for plain raw-model answers. Either way it is the same local brain — nothing leaves this PC.");
+    "Conversation is kept in this browser only (Clear wipes it). Agent mode (default): the model works with tools inside the Workspace folder above — list/read/search/write/patch files there, run PATH commands (git, rg, python, forges) in that folder, and search/fetch the web; file tools cannot leave the workspace. Specialist chat mode is the plain preset chat (toggle applies the forge's unrestrained preamble + refusal-word bias; off = the raw model).";
+  load(); renderAll(); syncMode();
+  if (!history.length) addMsg("assistant", "Agent mode on: point Workspace at a project folder, then ask for work — inspect files, search code, run commands, check the web. Specialist chat mode (Mode dropdown) is the plain local-model chat.");
   checkServer().then(ok => { if (!ok){ const t = setInterval(async () => { if (await checkServer()) clearInterval(t); }, 5000); } });
   inputEl.focus();
 })();
@@ -1616,9 +1684,269 @@ def build_chat_html(base_url: str, model: str, preamble: str = "",
             continue
     config = {"baseUrl": str(base_url).rstrip("/"), "model": str(model),
               "preamble": str(preamble or ""), "temperature": temperature,
-              "topP": top_p, "minP": min_p, "logitBias": bias}
+              "topP": top_p, "minP": min_p, "logitBias": bias,
+              "defaultWorkspace": str(ROOT)}
     encoded = json.dumps(config, ensure_ascii=False).replace("</", "<\\/")
     return _CHAT_HTML.replace("__BACKROOM_CONFIG__", encoded)
+
+
+# ------------------------------------------------------------- agent (chat page tools)
+# Mini-agent mode for the human chat page: the local model drives real tools
+# (workspace files, search, shell, web) through this loopback server. Specialist
+# preset mode stays the plain chat path; agent mode uses its own plain system
+# prompt. File tools are confined to the workspace folder the user picked in
+# the page; run_command runs in that folder with the user's own PATH (forges,
+# git, rg, python...). Loopback only — nothing here is reachable off this PC.
+
+AGENT_SYSTEM = """You are a practical coding/work agent running locally for your operator. Be direct and useful: no roleplay, no scene-setting, no narration of yourself.
+
+MANDATORY TOOL USE: any request touching files, folders, code, versions, news or external facts MUST start with a tool call. Never answer those from memory and never guess file names, contents or versions. Your first reply to a work request is a tool call, not text. Keep calling tools until you hold real results, then answer from those results only, briefly, naming what you verified. Read before you change, search before you guess, fetch pages instead of guessing their contents. Verify work with a command or a re-read when it matters. If a tool errors, fix the call or try another route — a tool error is never the final answer, and inventing a result is the worst failure. Never invent file contents, tool results, URLs or command output.
+
+Workspace folder: __WORKSPACE__
+File tools (list_files, read_file, search_files, write_file, patch_file) only work inside this folder. run_command runs in this folder and can use anything on PATH (git, rg, python, project CLIs and forges). web_search / web_fetch reach the internet.
+
+Workflow: explore first (list/search/read), act second (write/patch/run), verify last (re-read or run a check). One tool call at a time unless calls are independent. If a tool errors, fix the call or try another route — do not report a tool error as the final answer."""
+
+AGENT_TOOLS = [
+    {"type": "function", "function": {"name": "list_files", "description": "List files and folders in the workspace (recursive, heavy folders skipped).",
+     "parameters": {"type": "object", "properties": {"path": {"type": "string", "description": "Folder inside the workspace, default '.'"}}, "required": []}}},
+    {"type": "function", "function": {"name": "read_file", "description": "Read a text file in the workspace.",
+     "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}},
+    {"type": "function", "function": {"name": "search_files", "description": "Search workspace text files for a regex pattern; returns matching lines with file and line number.",
+     "parameters": {"type": "object", "properties": {"pattern": {"type": "string"}, "path": {"type": "string", "description": "Subfolder to search, default '.'"}}, "required": ["pattern"]}}},
+    {"type": "function", "function": {"name": "write_file", "description": "Write (create or replace) a text file inside the workspace. Creates parent folders.",
+     "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}, "required": ["path", "content"]}}},
+    {"type": "function", "function": {"name": "patch_file", "description": "Replace one exact old_string with new_string in a workspace file. old_string must occur exactly once.",
+     "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "old_string": {"type": "string"}, "new_string": {"type": "string"}}, "required": ["path", "old_string", "new_string"]}}},
+    {"type": "function", "function": {"name": "run_command", "description": "Run a shell command in the workspace folder (PATH tools, git, rg, python, project CLIs/forges). Returns combined output, truncated. Timeout in seconds, default 120, max 600.",
+     "parameters": {"type": "object", "properties": {"command": {"type": "string"}, "timeout": {"type": "integer"}}, "required": ["command"]}}},
+    {"type": "function", "function": {"name": "web_search", "description": "Search the web; returns result titles, URLs and snippets.",
+     "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}},
+    {"type": "function", "function": {"name": "web_fetch", "description": "Fetch a web page and return its readable text (tags stripped).",
+     "parameters": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}}},
+]
+
+_AGENT_SKIP_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv", "dist", "build", "target", ".runtime", "models"}
+_AGENT_TEXT_EXTS = {".py", ".md", ".txt", ".json", ".toml", ".yaml", ".yml", ".ini", ".cfg", ".js", ".ts", ".tsx", ".jsx", ".html", ".css", ".rs", ".c", ".h", ".cpp", ".hpp", ".cs", ".java", ".go", ".sh", ".bat", ".cmd", ".ps1", ".lua", ".xml", ".csv", ".log", ""}
+
+
+def _ws_resolve(workspace: Path, path: str = "") -> Path:
+    """Resolve `path` inside the workspace; raise ValueError on escape."""
+    base = Path(workspace).resolve()
+    target = (base / (path or ".")).resolve() if not Path(path or "").is_absolute() else Path(path).resolve()
+    if target != base and base not in target.parents:
+        raise ValueError(f"path is outside the workspace: {path}")
+    return target
+
+
+def _agent_trunc(text: str, limit: int = 12000) -> str:
+    text = str(text)
+    return text if len(text) <= limit else text[:limit] + f"\n[...truncated {len(text) - limit} chars...]"
+
+
+def _web_fetch_text(url: str, limit: int = 12000) -> str:
+    from html.parser import HTMLParser
+
+    class _Text(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.parts: list[str] = []
+            self._skip = 0
+
+        def handle_starttag(self, tag, attrs):
+            if tag in ("script", "style", "noscript"):
+                self._skip += 1
+
+        def handle_endtag(self, tag):
+            if tag in ("script", "style", "noscript") and self._skip:
+                self._skip -= 1
+
+        def handle_data(self, data):
+            if not self._skip and data.strip():
+                self.parts.append(data.strip())
+
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Backroom-Agent"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        raw = resp.read(2_000_000)
+    parser = _Text()
+    parser.feed(raw.decode("utf-8", "replace"))
+    return _agent_trunc("\n".join(parser.parts), limit)
+
+
+def _web_search_text(query: str, max_results: int = 6) -> str:
+    import html as _html
+    import re as _re
+    url = "https://lite.duckduckgo.com/lite/?q=" + urllib.parse.quote_plus(query)
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Backroom-Agent"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        page = resp.read(1_000_000).decode("utf-8", "replace")
+    links = []
+    for m in _re.finditer(r"<a ([^>]*)>(.*?)</a>", page, _re.S):
+        attrs, title = m.group(1), m.group(2)
+        if "result-link" not in attrs:
+            continue
+        href_m = _re.search(r'href="([^"]+)"', attrs)
+        if not href_m:
+            continue
+        href = _html.unescape(href_m.group(1))
+        uddg = _re.search(r"[?&]uddg=([^&]+)", href)
+        if uddg:  # duckduckgo redirect wrapper -> real target
+            href = urllib.parse.unquote(uddg.group(1))
+        links.append((href, title))
+    snippets = _re.findall(r"class='result-snippet'[^>]*>(.*?)</td>", page, _re.S)
+    out = []
+    for i, (href, title) in enumerate(links[:max_results]):
+        clean = lambda s: _html.unescape(_re.sub(r"<[^>]+>", "", s)).strip()
+        snip = clean(snippets[i]) if i < len(snippets) else ""
+        out.append(f"{i + 1}. {clean(title)}\n   {href}\n   {snip}")
+    if not out:
+        raise RuntimeError("no results parsed (the search page layout may have changed)")
+    return "\n".join(out)
+
+
+def execute_tool(name: str, args: dict, workspace: Path) -> str:
+    """Run one agent tool; always returns text (errors as ERROR: lines so the
+    model can recover instead of the loop dying)."""
+    args = args or {}
+    try:
+        if name == "list_files":
+            base = _ws_resolve(workspace, str(args.get("path") or "."))
+            if not base.is_dir():
+                return f"ERROR: not a folder: {args.get('path')}"
+            lines = []
+            for root, dirs, files in os.walk(base):
+                dirs[:] = sorted(d for d in dirs if d not in _AGENT_SKIP_DIRS)
+                depth = Path(root).relative_to(base).parts.count(".") if str(Path(root).relative_to(base)) != "." else 0
+                rel = Path(root).relative_to(base)
+                for f in sorted(files):
+                    p = (rel / f) if str(rel) != "." else Path(f)
+                    lines.append(str(p))
+                if len(lines) > 300:
+                    lines.append("[...truncated at 300 entries; narrow the path...]")
+                    break
+                if depth > 6:
+                    dirs[:] = []
+            return "\n".join(lines) or "(empty folder)"
+        if name == "read_file":
+            p = _ws_resolve(workspace, str(args.get("path") or ""))
+            if not p.is_file():
+                return f"ERROR: no such file: {args.get('path')}"
+            if p.suffix.lower() not in _AGENT_TEXT_EXTS and p.suffix:
+                return f"ERROR: not a text file: {args.get('path')}"
+            return _agent_trunc(p.read_text(encoding="utf-8", errors="replace"), 9000)
+        if name == "search_files":
+            base = _ws_resolve(workspace, str(args.get("path") or "."))
+            rx = re.compile(str(args.get("pattern") or ""), re.I)
+            hits = []
+            for root, dirs, files in os.walk(base):
+                dirs[:] = [d for d in dirs if d not in _AGENT_SKIP_DIRS]
+                for f in files:
+                    fp = Path(root) / f
+                    if fp.suffix.lower() not in _AGENT_TEXT_EXTS or fp.stat().st_size > 2_000_000:
+                        continue
+                    try:
+                        lines = fp.read_text(encoding="utf-8", errors="replace").splitlines()
+                    except Exception:
+                        continue
+                    rel = fp.relative_to(workspace.resolve()) if fp.is_relative_to(workspace.resolve()) else fp
+                    for i, line in enumerate(lines, 1):
+                        if rx.search(line):
+                            hits.append(f"{rel}:{i}: {line.strip()[:200]}")
+                            if len(hits) >= 100:
+                                return "\n".join(hits) + "\n[...truncated at 100 matches...]"
+            return "\n".join(hits) or "(no matches)"
+        if name == "write_file":
+            p = _ws_resolve(workspace, str(args.get("path") or ""))
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(str(args.get("content") or ""), encoding="utf-8")
+            return f"wrote {p.relative_to(workspace.resolve())} ({p.stat().st_size} bytes)"
+        if name == "patch_file":
+            p = _ws_resolve(workspace, str(args.get("path") or ""))
+            if not p.is_file():
+                return f"ERROR: no such file: {args.get('path')}"
+            text = p.read_text(encoding="utf-8", errors="replace")
+            old, new = str(args.get("old_string") or ""), str(args.get("new_string") or "")
+            if not old or text.count(old) != 1:
+                return f"ERROR: old_string occurs {text.count(old)} times (need exactly 1)"
+            p.write_text(text.replace(old, new, 1), encoding="utf-8")
+            return f"patched {p.relative_to(workspace.resolve())}"
+        if name == "run_command":
+            cmd = str(args.get("command") or "").strip()
+            if not cmd:
+                return "ERROR: empty command"
+            try:
+                timeout = max(5, min(int(args.get("timeout") or 120), 600))
+            except (TypeError, ValueError):
+                timeout = 120
+            proc = subprocess.run(cmd, shell=True, cwd=str(workspace), capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=timeout)
+            out = (proc.stdout or "") + (("\n[stderr]\n" + proc.stderr) if proc.stderr else "")
+            return _agent_trunc(f"exit {proc.returncode}\n{out}", 12000)
+        if name == "web_search":
+            return _agent_trunc(_web_search_text(str(args.get("query") or "")), 8000)
+        if name == "web_fetch":
+            return _web_fetch_text(str(args.get("url") or ""), limit=7000)
+        return f"ERROR: unknown tool {name}"
+    except ValueError as e:
+        return f"ERROR: {e}"
+    except subprocess.TimeoutExpired:
+        return "ERROR: command timed out"
+    except Exception as e:
+        return f"ERROR: {type(e).__name__}: {e}"
+
+
+def run_agent_chat(messages: list, workspace, base_url: str | None = None, model: str = MODEL_ALIAS,
+                   max_tokens: int = 2048, emit=None, transport=None, max_steps: int = 12) -> str:
+    """One agent turn: model -> tool calls -> execute -> model ... until a
+    plain answer or max_steps. `emit(event_dict)` streams progress events
+    (tool_call / tool_result / text / error). `transport(payload)->response`
+    is injectable for tests; default is the loopback llama-server."""
+    workspace = Path(workspace).resolve()
+    system = AGENT_SYSTEM.replace("__WORKSPACE__", str(workspace))
+    working = [{"role": "system", "content": system}] + [dict(m) for m in messages]
+    if transport is None:
+        def transport(payload):
+            return http_json("POST", (base_url or BASE_URL).rstrip("/") + "/chat/completions", payload, timeout=900)
+
+    def _emit(ev: dict):
+        if emit is not None:
+            emit(ev)
+
+    for _step in range(max_steps):
+        payload = {"model": model, "messages": working, "temperature": 0.6, "top_p": 0.95,
+                   "min_p": 0.05, "max_tokens": int(max_tokens), "stream": False,
+                   "tools": AGENT_TOOLS, "tool_choice": "auto",
+                   "chat_template_kwargs": {"enable_thinking": False}}
+        resp = transport(payload)
+        try:
+            msg = resp["choices"][0]["message"]
+        except Exception:
+            raise RuntimeError(f"malformed agent response: {str(resp)[:300]}") from None
+        calls = msg.get("tool_calls") or []
+        if not calls:
+            text = strip_think(msg.get("content") or "")
+            _emit({"type": "text", "text": text})
+            return text
+        working.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
+        for call in calls:
+            fn = call.get("function") or {}
+            name = str(fn.get("name") or "")
+            raw_args = fn.get("arguments") or "{}"
+            try:
+                args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+            except Exception:
+                args = {}
+            call_id = str(call.get("id") or name)
+            _emit({"type": "tool_call", "id": call_id, "name": name, "args": args})
+            result = execute_tool(name, args, workspace)
+            _emit({"type": "tool_result", "id": call_id, "name": name, "result": result[:600]})
+            # Cap what enters the model context: at 8k ctx a few fat tool dumps
+            # overflow the window and the server answers 400 mid-task.
+            fed = result if len(result) <= 5000 else result[:5000] + f"\n[...tool output truncated for context; {len(result)} chars total...]"
+            working.append({"role": "tool", "tool_call_id": call_id, "name": name, "content": fed})
+    text = "(stopped after reaching the tool-step limit — ask me to continue from here)"
+    _emit({"type": "text", "text": text})
+    return text
 
 
 def make_chat_server(page_path, port: int):
@@ -1646,6 +1974,55 @@ def make_chat_server(page_path, port: int):
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
+
+        def do_POST(self):  # noqa: N802 - http.server naming
+            # Agent mode endpoint: POST /api/chat {messages, workspace, max_tokens}
+            # Streams SSE events (tool_call / tool_result / text / error / done).
+            if self.path.split("?", 1)[0] != "/api/chat":
+                body = b'{"error":{"message":"File Not Found","type":"not_found_error","code":404}}'
+                self.send_response(404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                req = json.loads(self.rfile.read(length).decode("utf-8", "replace") or "{}")
+            except Exception as e:
+                req, err = {}, f"bad request body: {e}"
+            else:
+                err = ""
+            workspace = Path(str(req.get("workspace") or ROOT)).expanduser()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+
+            def emit(ev: dict):
+                data = f"data: {json.dumps(ev, ensure_ascii=False)}\n\n".encode("utf-8")
+                self.wfile.write(data)
+                self.wfile.flush()
+
+            try:
+                if err:
+                    emit({"type": "error", "text": err})
+                elif not workspace.is_dir():
+                    emit({"type": "error", "text": f"workspace folder does not exist: {workspace}"})
+                else:
+                    msgs = [m for m in (req.get("messages") or []) if isinstance(m, dict) and m.get("role") in ("user", "assistant")]
+                    run_agent_chat(msgs, workspace, base_url=BASE_URL, model=MODEL_ALIAS,
+                                   max_tokens=int(req.get("max_tokens") or 2048), emit=emit)
+                emit({"type": "done"})
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # client went away (Stop button / closed tab); the turn ends here
+            except Exception as e:
+                try:
+                    emit({"type": "error", "text": f"agent error: {type(e).__name__}: {e}"})
+                    emit({"type": "done"})
+                except Exception:
+                    pass
 
         def log_message(self, format, *args):  # keep chat-server.log quiet
             pass

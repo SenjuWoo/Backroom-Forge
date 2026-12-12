@@ -906,6 +906,48 @@ def chat_server():
 chat_server()
 
 
+def agent_tools():
+    tmp = Path(_tf.mkdtemp())
+    (tmp / "sub").mkdir()
+    (tmp / "sub" / "a.txt").write_text("hello agent\nsecond line\n", encoding="utf-8")
+    check("agent write+read roundtrip",
+          "wrote" in backroom.execute_tool("write_file", {"path": "notes/b.md", "content": "body text"}, tmp)
+          and backroom.execute_tool("read_file", {"path": "notes/b.md"}, tmp) == "body text")
+    listing = backroom.execute_tool("list_files", {"path": "."}, tmp)
+    check("agent list_files sees nested files", "sub/a.txt" in listing.replace("\\", "/") and "notes/b.md" in listing.replace("\\", "/"))
+    hits = backroom.execute_tool("search_files", {"pattern": "second"}, tmp)
+    check("agent search_files finds line", "a.txt:2" in hits.replace("\\", "/"))
+    check("agent patch_file replaces once",
+          "patched" in backroom.execute_tool("patch_file", {"path": "sub/a.txt", "old_string": "hello", "new_string": "hi"}, tmp)
+          and "hi agent" in backroom.execute_tool("read_file", {"path": "sub/a.txt"}, tmp))
+    escape = backroom.execute_tool("read_file", {"path": "../outside.txt"}, tmp)
+    check("agent file tools confined to workspace", escape.startswith("ERROR") and "outside the workspace" in escape)
+    ran = backroom.execute_tool("run_command", {"command": f"{sys.executable} -c \"print(40 + 2)\""}, tmp)
+    check("agent run_command executes in workspace", "42" in ran and "exit 0" in ran)
+    calls = {"n": 0}
+    events = []
+
+    def fake(payload):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            check("agent loop sends tools + agent system (no specialist preamble)",
+                  bool(payload.get("tools")) and "practical coding/work agent" in payload["messages"][0]["content"]
+                  and "Native-reasoning preamble" not in payload["messages"][0]["content"])
+            return {"choices": [{"message": {"content": "", "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "read_file", "arguments": "{\"path\": \"sub/a.txt\"}"}}]}}]}
+        return {"choices": [{"message": {"content": "The file starts with hi agent."}}]}
+
+    final = backroom.run_agent_chat([{"role": "user", "content": "read sub/a.txt and tell me its first words"}],
+                                    tmp, transport=fake, emit=events.append)
+    check("agent loop executes tool then answers",
+          final == "The file starts with hi agent." and calls["n"] == 2
+          and [e["type"] for e in events] == ["tool_call", "tool_result", "text"]
+          and "hi agent" in events[1]["result"])
+
+
+agent_tools()
+
+
 mcp_handshake()
 
 
