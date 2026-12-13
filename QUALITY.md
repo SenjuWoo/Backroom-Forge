@@ -61,6 +61,11 @@ strictly last resort in the text every MCP client sees.
   (text down, vision up, 27B q3_k_m, ctx 16384) — the toolbox launched the
   parked entry on demand. Log: `logs/toolbox-backroom.log`
   (`mcp initialize: client=mcp protocol=2025-11-25`, `backroom_status: ok`).
+  A second call went all the way through the model: `backroom.backroom_consult`
+  (mode `plan`, `max_tokens` 120) made the toolbox stop the vision server, start
+  the text brain and return a real four-beat answer — including the designed
+  cut-off recovery (120 → regenerated at 240, still cut, flagged). So the
+  on-demand route carries a full consult, not only the no-load status call.
 - **Wording verified by test, not by eye.** Units assert the new gate
   ("Strictly last resort", "about three genuine attempts … real server/API
   refusal"), that the old "ALWAYS before refusing" line is gone from the tool
@@ -74,6 +79,5 @@ strictly last resort in the text every MCP client sees.
   16:15:21). The test now stubs `park_store_path` and `REGISTRATION_STATE_PATH`
   too, and a rerun leaves the store and record intact.
 - **Not checked in this delta:** `--global` against a live client (unit-tested
-  on temp configs only); a toolbox `call` that has to *load* the 27B brain
-  (only the no-load status call was exercised through the toolbox); Antigravity,
-  which has no backroom target in `app_targets`.
+  on temp configs only); Antigravity, which has no backroom target in
+  `app_targets`.
