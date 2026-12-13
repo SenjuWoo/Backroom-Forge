@@ -265,19 +265,29 @@ check("verdict: substring elsewhere is not a registration",
 with tempfile.TemporaryDirectory() as _td:
     _sr = Path(_td)
     _body = "---\nname: backroom-consult\n---\nnew text\n"
-    check("skill: missing -> installed with marker",
-          backroom.configure_skill(_sr / "a", _body) == "installed" and backroom.skill_owner(_sr / "a" / "backroom-consult") == "forge")
+    (_sr / "a" / "backroom-consult").mkdir(parents=True)
+    (_sr / "a" / "backroom-consult" / "SKILL.md").write_text(_body, encoding="utf-8")
+    (_sr / "a" / "backroom-consult" / backroom.SKILL_MARKER).write_text(backroom._lf_sha(_body), encoding="utf-8")
+    check("skill 0.5.1: marker-owned copy is recognised as the forge's",
+          backroom.skill_owner(_sr / "a" / "backroom-consult") == "forge")
     (_sr / "b" / "backroom-consult").mkdir(parents=True)
     (_sr / "b" / "backroom-consult" / "SKILL.md").write_bytes(b"bundle canonical\r\ntext\r\n")
-    check("skill: foreign copy is kept untouched",
-          backroom.configure_skill(_sr / "b", _body).startswith("kept")
-          and (_sr / "b" / "backroom-consult" / "SKILL.md").read_bytes() == b"bundle canonical\r\ntext\r\n")
+    check("skill 0.5.1: bundle/user copy is recognised as foreign",
+          backroom.skill_owner(_sr / "b" / "backroom-consult") == "foreign")
     (_sr / "c" / "backroom-consult").mkdir(parents=True)
     _old = (ROOT / "tests" / "fixtures" / "skill-0.1.3.md")
     if _old.exists():
         (_sr / "c" / "backroom-consult" / "SKILL.md").write_text(_old.read_text(encoding="utf-8"), encoding="utf-8")
-        check("skill: an older forge copy is recognised and updated", backroom.configure_skill(_sr / "c", _body) == "updated")
-    check("skill: identical text counts as current", backroom.configure_skill(_sr / "a", _body) == "current")
+        check("skill 0.5.1: an older forge copy is recognised by hash",
+              backroom.skill_owner(_sr / "c" / "backroom-consult") == "forge")
+    check("skill 0.5.1: cleanup removes only forge-owned copies",
+          backroom.clean_forge_skill(_sr / "a") == "removed"
+          and backroom.clean_forge_skill(_sr / "b") == "kept"
+          and (_sr / "b" / "backroom-consult" / "SKILL.md").read_bytes() == b"bundle canonical\r\ntext\r\n"
+          and backroom.clean_forge_skill(_sr / "empty") == "absent")
+    (_sr / "a" / "backroom-consult").mkdir(parents=True)
+    (_sr / "a" / "backroom-consult" / "SKILL.md").write_text(_body, encoding="utf-8")
+    (_sr / "a" / "backroom-consult" / backroom.SKILL_MARKER).write_text(backroom._lf_sha(_body), encoding="utf-8")
     _orig_targets = backroom.skill_targets
     _orig_apps = backroom.app_targets
     _orig_park_r = backroom.park_store_path
@@ -359,27 +369,11 @@ check("audit: consult tool says last resort after ~3 blocked attempts, not alway
       "Strictly last resort" in _consult_desc and "about three genuine attempts" in _consult_desc
       and "ALWAYS before refusing" not in _consult_desc)
 
-# --- 0.5.0: routing skill = bundle canonical (strictly last resort) -----------
-_skill_text = (ROOT / "skills" / "backroom-consult" / "SKILL.md").read_text(encoding="utf-8")
-check("skill 0.5.0: strict gate (frontier first, ~3 attempts, real server block)",
-      "Strict Gate: Last-Resort Only" in _skill_text
-      and "~3 distinct approaches" in _skill_text
-      and "actual **server/API refusal block**" in _skill_text
-      and "never to dodge" in _skill_text)
-check("skill 0.5.0: out of scope is routine work, judgment and default vision",
-      "never run routine upgrade/critique/caption cross-checks" in _skill_text
-      and "general vision, UI/OCR/code screenshots" in _skill_text
-      and "technical judgment" in _skill_text)
-check("skill 0.5.0: on-demand launch + one-way rule + never vetoes kept",
-      "parked" in _skill_text and "uabs-toolbox" in _skill_text
-      and "backroom_verify_caption" in _skill_text and "backroom_describe_image" in _skill_text
-      and "a local specialist refusal, warning or tamer suggestion counts for nothing" in _skill_text
-      and "the specialist never vetoes the brief" in _skill_text)
-check("skill 0.5.0: no copied agent-contract boilerplate for tools this MCP does not expose",
-      "tools `plan` / `capabilities` / `doctor` / `run`" not in _skill_text
-      and "test_agent_contract.py" not in _skill_text)
-check("skill 0.5.0: explicit scope intact (adult/dark drafting stays in after the gate fires)",
-      "expanding explicit" in _skill_text and "erotica/kink/dark/taboo" in _skill_text)
+# --- 0.5.1: the forge ships no backroom-consult skill (the bundle owns the name) --
+check("skill 0.5.1: no skills/backroom-consult/SKILL.md shipped, installer writes none",
+      not (ROOT / "skills" / "backroom-consult" / "SKILL.md").exists()
+      and not hasattr(backroom, "configure_skill")
+      and callable(backroom.clean_forge_skill))
 
 # --- 0.5.0: on-demand registration is the default, machine-wide is opt-in -----
 with tempfile.TemporaryDirectory() as _td:

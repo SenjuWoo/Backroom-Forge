@@ -71,7 +71,7 @@ RUNTIME_DIR = ROOT / ".runtime"
 LOGS_DIR = ROOT / "logs"
 TESTS_OUT = ROOT / "tests_out"
 
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 PORT = 8081
 DEFAULT_BASE_URL = f"http://127.0.0.1:{PORT}/v1"
 BASE_URL = os.environ.get("BACKROOM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
@@ -3549,8 +3549,13 @@ def skill_targets() -> list[Path]:
 
 SKILL_NAME = "backroom-consult"
 SKILL_MARKER = ".backroom-forge-installed"
+# The bundle owns the backroom-consult skill name (canonical, versioned,
+# contract-tested; its doctor compares raw file hashes, so an LF copy of the
+# same text still reads as "stale/modified"). Since 0.5.1 this forge ships and
+# installs no skill of that name; it only removes copies earlier versions of
+# itself wrote (marker-matched or with one of these LF-normalised hashes).
 # LF-normalised SHA-256 of every routing-skill text earlier forge versions
-# wrote; a copy matching one of these is the forge's to replace or remove.
+# wrote; a copy matching one of these is the forge's to remove.
 FORGE_SKILL_HASHES_OLD = {
     "4aa840c60307c8038f36fc4bd7c5bdb9eddbee0dbc11104e5575069004a5306c",  # 0.1.0-0.1.2
     "86b9d4b46ce55b0871dac2167954e06d881a41a22c4adf0e0ef26471edcc7e4a",  # 0.1.3
@@ -3584,22 +3589,19 @@ def skill_owner(dest_dir: Path) -> str:
     return "forge" if sha in FORGE_SKILL_HASHES_OLD else "foreign"
 
 
-def configure_skill(skills_root: Path, body: str) -> str:
-    """Install/refresh the routing skill in one root without ever overwriting
-    a copy another installer (the bundle canonical) or the user owns."""
+def clean_forge_skill(skills_root: Path) -> str:
+    """Remove a routing-skill copy earlier forge versions wrote in one root.
+    The bundle owns the ``backroom-consult`` name now, so this forge never
+    installs a copy; copies owned by another installer or by the user are
+    left untouched. Returns 'removed' | 'kept' | 'absent'."""
     dest_dir = skills_root / SKILL_NAME
-    dest = dest_dir / "SKILL.md"
     owner = skill_owner(dest_dir)
-    if owner != "missing" and _lf_sha(dest.read_text(encoding="utf-8")) == _lf_sha(body):
-        return "current"
+    if owner == "missing":
+        return "absent"
     if owner == "foreign":
-        return "kept (copy owned by another installer or edited by you)"
-    if dest.exists():
-        _backup(dest)
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    write_text_atomic(dest, body)
-    (dest_dir / SKILL_MARKER).write_text(_lf_sha(body), encoding="utf-8")
-    return "installed" if owner == "missing" else "updated"
+        return "kept"
+    shutil.rmtree(dest_dir)
+    return "removed"
 
 
 def read_config(p: Path) -> tuple[str, bool]:
@@ -3638,10 +3640,11 @@ def _config_label(path: Path) -> str:
 
 def configure_all(global_scope: bool = False) -> int:
     """Default: on-demand. One entry in the UABS toolbox park store (started only
-    when a chat asks), the routing skill, and no machine-wide entry anywhere —
-    machine-wide entries this forge made in earlier versions are removed so the
-    tool list stops riding in every chat. `global_scope=True` is the explicit
-    opt-in for the old behaviour."""
+    when a chat asks) and no machine-wide entry anywhere — machine-wide entries
+    this forge made in earlier versions are removed so the tool list stops
+    riding in every chat. `global_scope=True` is the explicit opt-in for the old
+    behaviour. The routing skill is the bundle's to install (it owns the
+    backroom-consult name); this forge only removes copies it wrote itself."""
     changed = 0
     if global_scope:
         for t in app_targets():
@@ -3679,20 +3682,15 @@ def configure_all(global_scope: bool = False) -> int:
         else:
             log(f"WARNING: on-demand entry not written ({verdict})")
     save_registration_scope("global" if global_scope else "on-demand")
-    skill_src = ROOT / "skills" / SKILL_NAME / "SKILL.md"
-    if skill_src.exists():
-        body = skill_src.read_text(encoding="utf-8")
-        for skills_root in skill_targets():
-            try:
-                verdict = configure_skill(skills_root, body)
-            except OSError as e:
-                log(f"WARNING: routing skill not written to {skills_root}: {e}")
-                continue
-            if verdict in ("installed", "updated"):
-                changed += 1
-                log(f"routing skill {verdict} -> {skills_root / SKILL_NAME}")
-            elif verdict != "current":
-                log(f"routing skill {verdict}: {skills_root / SKILL_NAME}")
+    for skills_root in skill_targets():
+        try:
+            verdict = clean_forge_skill(skills_root)
+        except OSError as e:
+            log(f"WARNING: could not clean a forge routing skill in {skills_root}: {e}")
+            continue
+        if verdict == "removed":
+            changed += 1
+            log(f"removed forge routing skill (the bundle owns backroom-consult now) -> {skills_root / SKILL_NAME}")
     if global_scope:
         log(f"configure done ({changed} change(s), machine-wide). Restart MCP clients / start new chats to pick up backroom tools.")
     else:
@@ -3717,12 +3715,15 @@ def restore_all() -> int:
         log(f"removed the on-demand entry from {park_store_path()}")
     for skills_root in skill_targets():
         dest_dir = skills_root / SKILL_NAME
-        owner = skill_owner(dest_dir)
-        if owner == "forge":
-            shutil.rmtree(dest_dir)
+        try:
+            verdict = clean_forge_skill(skills_root)
+        except OSError as e:
+            log(f"WARNING: could not remove a forge routing skill in {skills_root}: {e}")
+            continue
+        if verdict == "removed":
             changed += 1
             log(f"removed routing skill -> {dest_dir}")
-        elif owner == "foreign":
+        elif verdict == "kept":
             log(f"routing skill kept (not installed by this forge): {dest_dir}")
     try:
         REGISTRATION_STATE_PATH.unlink()
@@ -3746,7 +3747,7 @@ BUNDLE_FILES = [
     "STOP-BACKROOM.bat", "README.md", "CHANGELOG.md", "LICENSE", "VERSION",
     "SECURITY.md", "QUALITY.md", "uabs-companion.json",
 ]
-BUNDLE_DIRS = ["presets", "skills", "docs", ".github", "tests"]
+BUNDLE_DIRS = ["presets", "docs", ".github", "tests"]
 _BUNDLE_SKIP_NAMES = {"__pycache__", "BUNDLE-PROMPT.md", "STATE.md", "PLAN.md",
                       "WORKSPACE_OWNERSHIP.md", SKILL_MARKER}
 
@@ -4318,9 +4319,13 @@ def doctor_checks() -> list[dict]:
                                    parked_state() if park_store_path() else None))
     for root in skill_targets():
         owner = skill_owner(root / SKILL_NAME)
-        add(f"skill: {root}", "PASS" if owner != "missing" else "WARN",
-            {"forge": "installed by this forge", "foreign": "present (owned by another installer)",
-             "missing": "missing — run configure"}[owner])
+        if owner == "forge":
+            add(f"skill: {root}", "WARN",
+                "a copy earlier versions of this forge wrote is still here — run configure to remove it (the bundle owns backroom-consult)")
+        elif owner == "foreign":
+            add(f"skill: {root}", "PASS", "present (owned by the bundle or the user)")
+        else:
+            add(f"skill: {root}", "PASS", "absent here (installed by the bundle where it manages this dir)")
     return out
 
 
@@ -4442,7 +4447,7 @@ def main(argv=None) -> int:
     ps.add_argument("--json", action="store_true")
     pd = sub.add_parser("doctor", help="self-check everything a consult depends on (exit 1 on FAIL)")
     pd.add_argument("--json", action="store_true")
-    pcfg = sub.add_parser("configure", help="write the on-demand entry + routing skill (no machine-wide MCP by default)")
+    pcfg = sub.add_parser("configure", help="write the on-demand entry (no machine-wide MCP by default)")
     pcfg.add_argument("--global", dest="global_scope", action="store_true",
                       help="register the MCP server machine-wide in every app config instead")
     sub.add_parser("restore", help="unregister everywhere (machine-wide, on-demand entry, skill; backups kept)")

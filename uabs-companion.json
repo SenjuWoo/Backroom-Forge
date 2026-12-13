@@ -26,7 +26,7 @@
     "capabilities": {
       "cli": "backroom.py",
       "mcp": true,
-      "skills": ["backroom-consult"],
+      "skills": [],
       "gui": false
     },
     "requires": [
@@ -36,7 +36,7 @@
       "Hermes-Vision-Forge for backroom_describe_image / backroom_verify_caption"
     ],
     "platforms": ["windows"],
-    "notes": "Local specialist of last resort for adult and dark creative depth (not a technical advisor): Heretic Qwen3-14B/27B text brain on 127.0.0.1:8081 plus Hermes-Vision-Forge vision on 8080, GPU-swapped under a cross-process lock, exposed as the backroom MCP server (backroom_consult, backroom_describe_image, backroom_verify_caption, backroom_status, backroom_stop). Registered on demand by default: `install`/`configure` write one entry into the UABS toolbox park store (uabs-toolbox starts it when a chat asks) plus the routing skill, and leave machine-wide configs alone; `configure --global` opts into machine-wide registration. Server instructions and tool descriptions make it strictly last resort: the frontier model drafts first and consults only after about three genuine attempts hit a real server/API refusal, then checks what comes back. Every consult runs under the bundled presets/backroom-specialist.json preset by default (use_preset=false / BACKROOM_PRESET=off opts out). Release ZIPs carry no weights: the installer downloads and verifies them against pinned SHA-256. The forge installs its backroom-consult skill only where no other copy exists and never overwrites or deletes a copy it did not install.",
+    "notes": "Local specialist of last resort for adult and dark creative depth (not a technical advisor): Heretic Qwen3-14B/27B text brain on 127.0.0.1:8081 plus Hermes-Vision-Forge vision on 8080, GPU-swapped under a cross-process lock, exposed as the backroom MCP server (backroom_consult, backroom_describe_image, backroom_verify_caption, backroom_status, backroom_stop). Registered on demand by default: `install`/`configure` write one entry into the UABS toolbox park store (uabs-toolbox starts it when a chat asks) and leave machine-wide configs alone; `configure --global` opts into machine-wide registration. Server instructions and tool descriptions make it strictly last resort: the frontier model drafts first and consults only after about three genuine attempts hit a real server/API refusal, then checks what comes back. Every consult runs under the bundled presets/backroom-specialist.json preset by default (use_preset=false / BACKROOM_PRESET=off opts out). Release ZIPs carry no weights: the installer downloads and verifies them against pinned SHA-256. The forge ships no routing skill: the bundle owns the backroom-consult name (canonical, versioned, contract-tested), and this forge only removes copies earlier versions of itself wrote.",
     "launch": [
       { "name": "backroom-forge", "launcher": "backroom-forge.cmd" }
     ]

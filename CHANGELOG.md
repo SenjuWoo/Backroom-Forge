@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.1 — 2026-12-13
+
+The `backroom-consult` routing skill belongs to the bundle. The forge no longer
+ships or installs a skill of that name.
+
+- The bundle owns `backroom-consult` (canonical, versioned, contract-tested,
+  rewritten into every provider's skills dir on each bundle install) and its
+  doctor compares raw file hashes, so a same-named LF copy of identical text
+  still read as "bundled skill is stale/modified" (4,816 B LF vs the bundle's
+  5,091 B CRLF). Confirmed live: 11 of 12 installed copies were the bundle's;
+  the 12th (sillytavern profile) was this forge's marker-owned copy.
+- `skills/backroom-consult/` is deleted from the repo and the installer no
+  longer writes the skill anywhere. `configure` (both scopes) and `restore`
+  now only *remove* copies earlier forge versions wrote (marker-matched or
+  matching a known forge hash); bundle and user copies are never touched.
+  `doctor` warns only on a surviving forge copy and needs no action otherwise.
+- MCP registration is unchanged: parked in the UABS toolbox park store,
+  toolbox-launched on demand. The server instructions still carry the
+  last-resort gate for clients that never load a skill.
+
 ## 0.5.0 — 2026-12-13
 
 Registration is on demand and the specialist is strictly last resort.

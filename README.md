@@ -52,7 +52,7 @@ that never need it. The wiring is reversible with one `restore` command.
   when cloud vision is blocked or sanitises. Both are fallbacks, not routine
   steps.
 - **One-command install, on-demand registration** — downloads and hash-verifies
-  the model, bundles a pinned llama.cpp (Vulkan), writes the routing skill and
+  the model, bundles a pinned llama.cpp (Vulkan), writes
   one on-demand entry for the UABS toolbox, and leaves machine-wide MCP configs
   alone (`--global` opts into registering in every app). Backups first; one
   `restore` undoes it.
@@ -87,7 +87,7 @@ run the same installer from the clone. First install downloads the model
 (~10.5 GB) and llama.cpp (37 MB); later runs resume or verify what is
 already there.
 
-By default the installer writes the routing skill and one on-demand entry
+By default the installer writes one on-demand entry
 (the UABS toolbox park store) and removes any machine-wide `backroom` entry an
 earlier version added — a tool list in every chat of every app is a cost paid
 whether or not the chat needs it. Machine-wide registration is one explicit
@@ -99,9 +99,9 @@ python backroom.py configure --global
 
 | App | What `--global` writes |
 |---|---|
-| Hermes (every profile) | `mcp_servers.backroom` (with a 900 s tool timeout) + routing skill |
-| Claude Code | `mcpServers.backroom` + routing skill |
-| Codex | `[mcp_servers.backroom]` (with `tool_timeout_sec = 900`) + routing skill |
+| Hermes (every profile) | `mcp_servers.backroom` (with a 900 s tool timeout) |
+| Claude Code | `mcpServers.backroom` |
+| Codex | `[mcp_servers.backroom]` (with `tool_timeout_sec = 900`) |
 | Grok | `[mcp_servers.backroom]` (with `tool_timeout_sec = 900`) |
 | Kimi | `mcpServers.backroom` |
 | Gemini CLI | `mcpServers.backroom` (with `timeout: 900000` ms) |
@@ -110,9 +110,10 @@ python backroom.py configure --global
 
 Apps are configured only when their config file already exists and only under
 `--global`. Every MCP client also receives the server's own instructions on when
-to consult it, so apps without the skill still know it is a last resort. The
-routing skill is written only where no other copy exists: a copy installed by
-another tool is never overwritten or removed.
+to consult it, so apps that never load a skill still know it is a last resort.
+The `backroom-consult` routing skill itself is owned and installed by the
+Ultimate AI Starter Bundle — this forge ships and installs no skill of that
+name, and only removes copies earlier versions of itself wrote.
 
 ### Requirements
 
@@ -133,14 +134,14 @@ another tool is never overwritten or removed.
 | `python backroom.py install --source huihui` / `--quant q4_k_m` | Alternate 14B build, or force a quant instead of the VRAM pick |
 | `python backroom.py install --dry-run` | Print the install plan; change nothing, download nothing |
 | `python backroom.py ask "brief..." --mode plan` | One-off consult from a terminal or a non-MCP agent (`plan` / `draft` / `revise` / `critique` / `advice`); `-` or a pipe reads the brief from stdin, `--file brief.txt` from a file, `--json` prints the full result, `--no-preset` skips the bundled preset |
-| `python backroom.py bundle` | Stage a self-contained ZIP locally — code, preset, skills, docs, pinned llama.cpp, and the installed model GGUF. `--no-model` = release shape; `--list` previews without writing |
+| `python backroom.py bundle` | Stage a self-contained ZIP locally — code, preset, docs, pinned llama.cpp, and the installed model GGUF. `--no-model` = release shape; `--list` previews without writing |
 | `python backroom.py test` | Re-run the live probe suite (`--quick` skips the drafting probe, `--vision` adds a vision probe) |
 | `python backroom.py doctor` | Self-check: runtime, model hash, preset bias, ports, VRAM, every app's registration and skill copy (`--json`; exit 1 on FAIL) |
 | `python backroom.py start` / `stop` | Start the text-brain server (127.0.0.1:8081; wakes an asleep brain, swaps a resident vision server out first, waits for a vision load in progress) / stop it and free the VRAM |
 | `python backroom.py chat` | Start/wake the text brain and open a minimal browser chat page for talking to the model yourself, served at `http://127.0.0.1:8082/`. Default **Agent mode**: pick a Workspace folder (type it or Browse…) and the model works with tools there (list/read/search/write/patch files, PATH commands incl. forges, web search/fetch; reads anywhere on the PC, writes confined to the workspace). Attach files/pictures with 📎, drag-and-drop or Ctrl+V — they land in `<workspace>/attachments/` and travel with your next message; pictures go through `analyze_image` on Hermes-Vision-Forge by default. **Specialist chat** mode keeps the plain preset chat (toggle = preset on/off). `--no-open` only generates the page; `--no-preset` bakes it raw-model. `START-BACKROOM.bat` runs this |
 | `python backroom.py start-vision` / `stop-vision` | Start/stop the Hermes-Vision-Forge server (127.0.0.1:8080) |
 | `python backroom.py status` | GPU, footprint estimate, server states, per-app registration (registered / STALE / missing); `--json` for tools |
-| `python backroom.py configure` / `restore` | `configure` writes the on-demand entry + routing skill (and repairs a moved folder); `configure --global` registers the MCP server machine-wide in every app; `restore` undoes all of it |
+| `python backroom.py configure` / `restore` | `configure` writes the on-demand entry (and repairs a moved folder); `configure --global` registers the MCP server machine-wide in every app; `restore` undoes all of it |
 | `python backroom.py mcp` | The stdio MCP server the apps launch |
 
 Double-click equivalents: `INSTALL.bat`, `START-BACKROOM.bat` (starts the
