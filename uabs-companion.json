@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "backroom-forge",
   "entry": {
-    "title": "Backroom-Forge (local explicit-content specialist MCP)",
+    "title": "Backroom-Forge (local adult-creative specialist MCP, last resort)",
     "repo": "https://github.com/SenjuWoo/Backroom-Forge",
     "install": {
       "kind": "owner_installer",
@@ -36,7 +36,7 @@
       "Hermes-Vision-Forge for backroom_describe_image / backroom_verify_caption"
     ],
     "platforms": ["windows"],
-    "notes": "Local explicit-content specialist (not a technical advisor): Heretic Qwen3-14B text brain on 127.0.0.1:8081 plus Hermes-Vision-Forge vision on 8080, GPU-swapped under a cross-process lock, exposed as the backroom MCP server (backroom_consult, backroom_describe_image, backroom_verify_caption, backroom_status, backroom_stop) with server instructions so every MCP client routes adult/dark creative work to it. Every consult runs under the bundled presets/backroom-specialist.json preset by default (use_preset=false / BACKROOM_PRESET=off opts out). Release ZIPs carry no weights: the installer downloads and verifies them against pinned SHA-256. The forge installs its backroom-consult skill only where no other copy exists and never overwrites or deletes a copy it did not install.",
+    "notes": "Local specialist of last resort for adult and dark creative depth (not a technical advisor): Heretic Qwen3-14B/27B text brain on 127.0.0.1:8081 plus Hermes-Vision-Forge vision on 8080, GPU-swapped under a cross-process lock, exposed as the backroom MCP server (backroom_consult, backroom_describe_image, backroom_verify_caption, backroom_status, backroom_stop). Registered on demand by default: `install`/`configure` write one entry into the UABS toolbox park store (uabs-toolbox starts it when a chat asks) plus the routing skill, and leave machine-wide configs alone; `configure --global` opts into machine-wide registration. Server instructions and tool descriptions make it strictly last resort: the frontier model drafts first and consults only after about three genuine attempts hit a real server/API refusal, then checks what comes back. Every consult runs under the bundled presets/backroom-specialist.json preset by default (use_preset=false / BACKROOM_PRESET=off opts out). Release ZIPs carry no weights: the installer downloads and verifies them against pinned SHA-256. The forge installs its backroom-consult skill only where no other copy exists and never overwrites or deletes a copy it did not install.",
     "launch": [
       { "name": "backroom-forge", "launcher": "backroom-forge.cmd" }
     ]

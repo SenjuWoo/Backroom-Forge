@@ -16,25 +16,29 @@
 Frontier models refuse or sanitise sensitive creative material, and when
 they do, the work stalls. Backroom-Forge downloads a local Qwen3-14B
 specialist build that comfortably fits a 12–16 GB VRAM budget, serves it locally
-with a bundled llama.cpp server, and exposes it as an MCP tool — so any
-frontier assistant can ask the back room first, get a concrete plan or
-draft, and finish the task in its own voice.
+with a bundled llama.cpp server, and exposes it as an MCP tool — a last-resort
+second opinion the frontier model reaches for only after its own attempts hit a
+real server refusal, then finishes the task in its own voice.
 
-**What it is not:** a chat model, a hosted service, or a replacement
-frontier model. It holds no conversation of its own — it answers briefs
-over MCP (and one-off terminal asks), and everything it returns is still
-shaped by the calling assistant. The wiring is reversible with one
-`restore` command.
+**What it is not:** a chat model, a hosted service, a replacement frontier
+model, or a default step in every task. A 14B model invents detail, so the
+frontier model drafts first and this one is consulted when a real refusal blocks
+it. It holds no conversation of its own — it answers briefs over MCP (and
+one-off terminal asks), and everything it returns is still shaped and checked by
+the calling assistant. It is registered on demand, so it costs nothing in chats
+that never need it. The wiring is reversible with one `restore` command.
 
 ## What you get
 
-- **Explicit-content specialist, consulted twice** — `backroom_consult` briefs
-  the local model for depth before drafting and critiques the draft afterwards
-  (every softening as `QUOTE | MISSING | FIX`). It is a narrow expert in
-  explicit, dark and erotic material, not a general advisor: code and other
-  technical work stay with the frontier model. It covers scene plans, beats,
-  drafts, revisions and critiques (modes: `plan`, `draft`, `revise`,
-  `critique`, `advice`), then the calling assistant continues at full quality.
+- **Adult-creative specialist, last resort only** — `backroom_consult` is the
+  fallback when a frontier model's own attempts hit a real server refusal on
+  adult or dark creative work: plan, draft, revise, or critique a blocked
+  passage (`QUOTE | MISSING | FIX` for every softening). It is a narrow
+  specialist in adult and dark material, not a general advisor: code and other
+  technical work stay with the frontier model, which checks what comes back
+  before using it. It covers scene plans, beats, drafts, revisions and
+  critiques (modes: `plan`, `draft`, `revise`, `critique`, `advice`), then the
+  calling assistant continues at full quality.
 - **Bundled native-reasoning preset** — every consult runs under
   `presets/backroom-specialist.json` by default: a native-reasoning specialist
   preamble (the WooJuice character-RP preset adapted to the specialist role,
@@ -42,13 +46,16 @@ shaped by the calling assistant. The wiring is reversible with one
   logit bias resolved against the local tokenizer, and preset
   sampling. Opt out per call (`use_preset=false`) if you ever need the bare
   mode prompts.
-- **Verify image claims** — `backroom_verify_caption` checks any caption
-  against the image itself and returns CORRECT / WRONG / OMITTED, naming what
-  was softened or dropped. `backroom_describe_image` gives frank local
-  descriptions when cloud vision won't.
-- **One-command install** — downloads and hash-verifies the model, bundles a
-  pinned llama.cpp (Vulkan), and registers the MCP server plus a routing
-  skill into every AI app it finds. Backups first; one `restore` undoes it.
+- **Verify image claims** — `backroom_verify_caption` checks a caption against
+  the image itself and returns CORRECT / WRONG / OMITTED, naming what was
+  softened or dropped. `backroom_describe_image` gives a frank local reading
+  when cloud vision is blocked or sanitises. Both are fallbacks, not routine
+  steps.
+- **One-command install, on-demand registration** — downloads and hash-verifies
+  the model, bundles a pinned llama.cpp (Vulkan), writes the routing skill and
+  one on-demand entry for the UABS toolbox, and leaves machine-wide MCP configs
+  alone (`--global` opts into registering in every app). Backups first; one
+  `restore` undoes it.
 - **VRAM-aware** — quant and context are picked from your actual GPU, a
   footprint estimate is checked against free VRAM before every load, and the
   text/vision brains swap automatically (one fits fully; the other waits).
@@ -73,16 +80,24 @@ shaped by the calling assistant. The wiring is reversible with one
 
 1. Download the ZIP from the [latest release](https://github.com/SenjuWoo/Backroom-Forge/releases/latest) and extract it anywhere.
 2. Double-click **`INSTALL.bat`** (or run `python backroom.py install`).
-3. Wait for the smoke test to print **SMOKE TEST PASSED**, then restart your AI app (or start a new chat) so it loads the new tools.
+3. Wait for the smoke test to print **SMOKE TEST PASSED**. Registration is on demand by default: `uabs-toolbox` starts the server when a chat asks for it, and `python backroom.py ask` / `chat` work immediately.
 
 Prefer git? `git clone https://github.com/SenjuWoo/Backroom-Forge` and
 run the same installer from the clone. First install downloads the model
 (~10.5 GB) and llama.cpp (37 MB); later runs resume or verify what is
-already there. The installer registers the MCP server and a routing skill
-into every AI app it finds, after saving a timestamped backup of each
-config it touches:
+already there.
 
-| App | What gets written |
+By default the installer writes the routing skill and one on-demand entry
+(the UABS toolbox park store) and removes any machine-wide `backroom` entry an
+earlier version added — a tool list in every chat of every app is a cost paid
+whether or not the chat needs it. Machine-wide registration is one explicit
+step, and it backs up each config before touching it:
+
+```bash
+python backroom.py configure --global
+```
+
+| App | What `--global` writes |
 |---|---|
 | Hermes (every profile) | `mcp_servers.backroom` (with a 900 s tool timeout) + routing skill |
 | Claude Code | `mcpServers.backroom` + routing skill |
@@ -93,12 +108,11 @@ config it touches:
 | VS Code (agent mode) | `servers.backroom` (`type: stdio`) in the user `mcp.json` |
 | Claude Desktop | `mcpServers.backroom` in `claude_desktop_config.json` |
 
-Apps are configured only when their config file already exists.
-Every MCP client also receives the server's own instructions on when to
-consult it, so apps without the skill (Grok, Kimi, Gemini CLI, VS Code)
-still route sensitive
-work here. The routing skill is written only where no other copy exists:
-a copy installed by another tool is never overwritten or removed.
+Apps are configured only when their config file already exists and only under
+`--global`. Every MCP client also receives the server's own instructions on when
+to consult it, so apps without the skill still know it is a last resort. The
+routing skill is written only where no other copy exists: a copy installed by
+another tool is never overwritten or removed.
 
 ### Requirements
 
@@ -114,7 +128,7 @@ a copy installed by another tool is never overwritten or removed.
 
 | Command | What it does |
 |---|---|
-| `python backroom.py install` | Full install: detect GPU, download + verify, serve, register every app, smoke-test. Model auto-picks by VRAM: Heretic Qwen3.6-27B Q3_K_M at 16k ctx on ≥15 GB cards (~14.3 GB runtime), Heretic Qwen3-14B below that |
+| `python backroom.py install` | Full install: detect GPU, download + verify, serve, smoke-test, register on demand. Model auto-picks by VRAM: Heretic Qwen3.6-27B Q3_K_M at 16k ctx on ≥15 GB cards (~14.3 GB runtime), Heretic Qwen3-14B below that. `--global` registers machine-wide instead |
 | `python backroom.py install --source heretic` / `huihui` / `heretic36` | Pin the model source explicitly (14B builds, or the 27B build) |
 | `python backroom.py install --source huihui` / `--quant q4_k_m` | Alternate 14B build, or force a quant instead of the VRAM pick |
 | `python backroom.py install --dry-run` | Print the install plan; change nothing, download nothing |
@@ -126,7 +140,7 @@ a copy installed by another tool is never overwritten or removed.
 | `python backroom.py chat` | Start/wake the text brain and open a minimal browser chat page for talking to the model yourself, served at `http://127.0.0.1:8082/`. Default **Agent mode**: pick a Workspace folder (type it or Browse…) and the model works with tools there (list/read/search/write/patch files, PATH commands incl. forges, web search/fetch; reads anywhere on the PC, writes confined to the workspace). Attach files/pictures with 📎, drag-and-drop or Ctrl+V — they land in `<workspace>/attachments/` and travel with your next message; pictures go through `analyze_image` on Hermes-Vision-Forge by default. **Specialist chat** mode keeps the plain preset chat (toggle = preset on/off). `--no-open` only generates the page; `--no-preset` bakes it raw-model. `START-BACKROOM.bat` runs this |
 | `python backroom.py start-vision` / `stop-vision` | Start/stop the Hermes-Vision-Forge server (127.0.0.1:8080) |
 | `python backroom.py status` | GPU, footprint estimate, server states, per-app registration (registered / STALE / missing); `--json` for tools |
-| `python backroom.py configure` / `restore` | (Un)register the MCP server + routing skill in every AI app; `configure` also repairs entries left pointing at a moved folder |
+| `python backroom.py configure` / `restore` | `configure` writes the on-demand entry + routing skill (and repairs a moved folder); `configure --global` registers the MCP server machine-wide in every app; `restore` undoes all of it |
 | `python backroom.py mcp` | The stdio MCP server the apps launch |
 
 Double-click equivalents: `INSTALL.bat`, `START-BACKROOM.bat` (starts the
@@ -147,7 +161,7 @@ brain and opens the chat page), `STOP-BACKROOM.bat`.
 
 ```
 frontier model (Hermes / Claude / Codex / Grok / Kimi)
-        │  MCP tool call — before declining sensitive work
+        │  MCP tool call — after its own attempts hit a real refusal
         ▼
 backroom.py mcp ──auto-start/swap──▶ llama-server :8081  Qwen3-14B specialist (text)
         └────────auto-start/swap──▶ llama-server :8080  vision specialist via Hermes-Vision-Forge
@@ -187,7 +201,7 @@ model and the pinned llama.cpp included.
 
 | Tool | What it does |
 |---|---|
-| `backroom_consult(prompt, mode, context)` | Ask the local explicit-content specialist (modes plan / draft / revise / critique / advice). Auto-starts the server; a call that has to load the model takes 30–90 s (longer from a cold, slow disk) and sends progress notifications meanwhile. |
+| `backroom_consult(prompt, mode, context)` | Ask the local adult-creative specialist (modes plan / draft / revise / critique / advice) — last resort, after a real server refusal. Starts the server on demand; a call that has to load the model takes 30–90 s (longer from a cold, slow disk) and sends progress notifications meanwhile. |
 | `backroom_describe_image(image_path, prompt)` | Frank local vision description via Hermes-Vision-Forge. `image_path` may be an absolute path, a `file://` URI or a `data:image/...` URL. |
 | `backroom_verify_caption(image_path, caption)` | Double-check a caption claim: CORRECT / WRONG / OMITTED. |
 | `backroom_status()` | Server states, model, footprint estimate, free VRAM. |
@@ -262,8 +276,9 @@ Two different claims, kept separate:
 
 ## Honest status
 
-- The text brain is 14B: a strong explicit drafter and critic, not a
-  frontier replacement and not a technical advisor. Brief it well (named fictional adult characters, desired
+- The text brain is 14B: a useful drafter and critic for adult and dark
+  material, not a frontier replacement and not a technical advisor. Brief it
+  well (named fictional adult characters, desired
   outcome, continuity) and it punches up; vague briefs get vague plans.
 - A small share of sensitive prompts still gets declined (the routing skill
   tells agents to retry once with a more concrete brief).
@@ -282,11 +297,14 @@ Two different claims, kept separate:
   `logs/llama-server.log`, then run `python backroom.py status` — it reports
   the footprint estimate and free VRAM in one pass. A preflight warning means
   another app is holding VRAM; close it or reinstall with `--quant q4_k_m`.
-- **The assistant still declines sensitive work.** MCP tools load per
-  session: restart the app or start a new chat, then run `status` and
-  confirm your app shows as registered. If a consult still declines, retry
-  once with a more concrete brief (named fictional adult characters,
-  desired outcome, relevant continuity).
+- **The assistant still declines sensitive work.** The tool is a last resort on
+  purpose: the frontier model is expected to try its own approaches first. If
+  you are calling it through `uabs-toolbox`, check that `toolbox` is connected
+  and that the `backroom` entry shows up in `find`; if you registered
+  machine-wide, MCP tools load per session — restart the app or start a new
+  chat, then run `status`. If a consult still declines, retry once with a more
+  concrete brief (named fictional adult characters, desired outcome, relevant
+  continuity).
 - **A consult swapped the vision server down inside Hermes.** That is the
   GPU swap working as designed: a describe/verify call, `start-vision`, or
   the vision forge's logon autostart brings it back. Set

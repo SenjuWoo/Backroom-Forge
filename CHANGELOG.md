@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.5.0 — 2026-12-13
+
+Registration is on demand and the specialist is strictly last resort.
+
+- **No machine-wide MCP registration by default.** `install` and `configure`
+  now write one on-demand entry into the UABS toolbox park store
+  (`uabs-toolbox` starts the server only when a chat asks for it) plus the
+  routing skill, and remove any machine-wide `backroom` entry an earlier
+  version added — a tool list that rides in every chat of every app is paid
+  whether or not the chat needs it. `configure --global` / `install --global`
+  keep the old behaviour as an explicit opt-in. Copies another installer parked
+  for the same `backroom.py` are folded into the single entry so the toolbox
+  never lists the server twice or launches a stale python.
+- **Strictly last resort.** MCP server instructions and tool descriptions now
+  say what the routing skill has said since the bundle's 8.69.0 policy: the
+  frontier model drafts first, and the local specialist is consulted only after
+  about three genuine attempts hit a real server/API refusal on adult or dark
+  material. Its output is candidate material — a 14B model invents detail —
+  and it never carries technical judgment. Vision tools are fallbacks for
+  blocked or sanitised cloud vision, not routine steps.
+- **Routing skill = bundle canonical 8.69.0 text** (`backroom-consult`),
+  replacing the older copy whose "two passes per piece" mandate conflicted with
+  that policy. The bogus agent-contract block copied from a generic forge
+  template (tools this MCP does not expose) is gone with it.
+- **Doctor/status report the scope.** `doctor` treats "no machine-wide entry"
+  as healthy under the on-demand default and warns only when the last
+  `configure` asked for machine-wide; `status` prints the scope and the state of
+  the on-demand entry. A corrupt park store is reported and never overwritten.
+- Public copy uses plainer wording (adult/dark creative depth) without
+  changing what the tool does.
+
 ## 0.4.2 — 2026-12-12
 
 Caps raised across the agent path: heretic36 default context 8k → 16k,

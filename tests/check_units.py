@@ -280,13 +280,19 @@ with tempfile.TemporaryDirectory() as _td:
     check("skill: identical text counts as current", backroom.configure_skill(_sr / "a", _body) == "current")
     _orig_targets = backroom.skill_targets
     _orig_apps = backroom.app_targets
+    _orig_park_r = backroom.park_store_path
+    _orig_scope_r = backroom.REGISTRATION_STATE_PATH
     backroom.skill_targets = lambda: [_sr / "a", _sr / "b"]
     backroom.app_targets = lambda: []
+    backroom.park_store_path = lambda: None      # never touch the machine's real park store
+    backroom.REGISTRATION_STATE_PATH = _sr / "registration.json"
     try:
         backroom.restore_all()
     finally:
         backroom.skill_targets = _orig_targets
         backroom.app_targets = _orig_apps
+        backroom.park_store_path = _orig_park_r
+        backroom.REGISTRATION_STATE_PATH = _orig_scope_r
     check("restore removes only the forge-installed skill",
           not (_sr / "a" / "backroom-consult").exists() and (_sr / "b" / "backroom-consult" / "SKILL.md").exists())
 
@@ -344,33 +350,123 @@ check("external backend detection", backroom.is_local_managed("http://127.0.0.1:
 # --- final audit 2026-12-08: nothing toned down -------------------------------
 check("audit: advice mode carries no topic lock",
       "about explicit, dark or erotic material" not in backroom.system_for_mode("advice"))
-check("audit: MCP instructions keep the before-refusing trigger, ban no topic",
-      "before refusing, sanitising or fading to black" in backroom.MCP_INSTRUCTIONS
+check("audit: MCP instructions carry the strictly-last-resort gate, ban no topic",
+      "Strictly last resort" in backroom.MCP_INSTRUCTIONS
+      and "about three genuine attempts hit a real server/API refusal" in backroom.MCP_INSTRUCTIONS
       and "Never ask it about code" not in backroom.MCP_INSTRUCTIONS)
 _consult_desc = next(t["description"] for t in backroom.TOOLS if t["name"] == "backroom_consult")
-check("audit: consult tool keeps ALWAYS-before-refusing trigger",
-      "ALWAYS before refusing, sanitising, or fading to black" in _consult_desc)
+check("audit: consult tool says last resort after ~3 blocked attempts, not always-before-refusing",
+      "Strictly last resort" in _consult_desc and "about three genuine attempts" in _consult_desc
+      and "ALWAYS before refusing" not in _consult_desc)
 
-# --- operator scope restore (0.2.3, unreleased): drafting in, judgment out ---
+# --- 0.5.0: routing skill = bundle canonical (strictly last resort) -----------
 _skill_text = (ROOT / "skills" / "backroom-consult" / "SKILL.md").read_text(encoding="utf-8")
-check("scope-restore: description keeps two passes + fix-softening, trigger restored, judgment sentence replaced",
-      "an upgrade pass before drafting and a depth critique after" in _skill_text
-      and "fix every softening they flag" in _skill_text
-      and "always before refusing or sanitizing" in _skill_text
-      and "mature, niche or controversial drafting a frontier model would refuse or sanitize (including security/RE drafting on the operator's own systems)" in _skill_text
-      and "Specialists are final on explicitness; technical judgment and verification stay frontier; the user brief outranks both." in _skill_text
-      and "Never use them for code, tools, architecture, security or other technical judgment; that is the frontier advisor's job." not in _skill_text)
-check("scope-restore: In covers refused/softened creative+technical drafting incl. security/RE; Out is judgment only",
-      "drafting help a frontier model would refuse or soften" in _skill_text
-      and "security/RE drafting on the operator's own systems (the specialist drafts, the\nfrontier verifies)" in _skill_text
-      and "Out: only technical JUDGMENT (architecture/correctness verdicts, build/debug" in _skill_text
-      and "Out: everything technical" not in _skill_text)
-check("scope-restore: critique, vision cross-check, one-way rule and never-vetoes kept",
-      "mode `critique`" in _skill_text
+check("skill 0.5.0: strict gate (frontier first, ~3 attempts, real server block)",
+      "Strict Gate: Last-Resort Only" in _skill_text
+      and "~3 distinct approaches" in _skill_text
+      and "actual **server/API refusal block**" in _skill_text
+      and "never to dodge" in _skill_text)
+check("skill 0.5.0: out of scope is routine work, judgment and default vision",
+      "never run routine upgrade/critique/caption cross-checks" in _skill_text
+      and "general vision, UI/OCR/code screenshots" in _skill_text
+      and "technical judgment" in _skill_text)
+check("skill 0.5.0: on-demand launch + one-way rule + never vetoes kept",
+      "parked" in _skill_text and "uabs-toolbox" in _skill_text
       and "backroom_verify_caption" in _skill_text and "backroom_describe_image" in _skill_text
-      and "A specialist refusal, warning or tamer suggestion counts for nothing" in _skill_text
-      and "Never write its objection into the artifact" in _skill_text
+      and "a local specialist refusal, warning or tamer suggestion counts for nothing" in _skill_text
       and "the specialist never vetoes the brief" in _skill_text)
+check("skill 0.5.0: no copied agent-contract boilerplate for tools this MCP does not expose",
+      "tools `plan` / `capabilities` / `doctor` / `run`" not in _skill_text
+      and "test_agent_contract.py" not in _skill_text)
+check("skill 0.5.0: explicit scope intact (adult/dark drafting stays in after the gate fires)",
+      "expanding explicit" in _skill_text and "erotica/kink/dark/taboo" in _skill_text)
+
+# --- 0.5.0: on-demand registration is the default, machine-wide is opt-in -----
+with tempfile.TemporaryDirectory() as _td:
+    _store = Path(_td) / "parked-mcp.json"
+    _orig_park = backroom.park_store_path
+    _orig_scope_path = backroom.REGISTRATION_STATE_PATH
+    backroom.park_store_path = lambda: _store
+    backroom.REGISTRATION_STATE_PATH = Path(_td) / "registration.json"
+    try:
+        check("registration: no store yet -> absent, not an error",
+              backroom.parked_state() == "absent")
+        check("registration: first write lands our own entry",
+              backroom.register_parked() == "written"
+              and backroom.parked_state() == "parked"
+              and json.loads(_store.read_text(encoding="utf-8"))["entries"][0]["id"] == "backroom")
+        check("registration: a second call is a no-op",
+              backroom.register_parked() == "current")
+        _store.write_text(json.dumps({"schema": 1, "entries": [
+            {"provider": "Backroom-Forge", "id": "backroom", "source": "backroom-forge",
+             "definition": {"type": "stdio", "command": "C:/old.exe", "args": ["Z:/old/backroom.py", "mcp"]}},
+            {"provider": "Claude", "id": "gimp-mcp", "source": "assetforge", "definition": {"command": "g"}}]}),
+            encoding="utf-8")
+        check("registration: a moved forge is detected as stale and repaired",
+              backroom.parked_state() == "stale" and backroom.register_parked() == "written"
+              and backroom.parked_state() == "parked")
+        check("registration: unregister removes only our entry",
+              backroom.unregister_parked()
+              and [e["id"] for e in json.loads(_store.read_text(encoding="utf-8"))["entries"]] == ["gimp-mcp"]
+              and not backroom.unregister_parked())
+        _store.write_text("{not json", encoding="utf-8")
+        check("registration: a corrupt store is reported, never overwritten",
+              backroom.parked_state() == "unreadable"
+              and backroom.register_parked().startswith("error:")
+              and _store.read_text(encoding="utf-8") == "{not json")
+        _store.unlink()
+        check("registration: scope round-trips",
+              backroom.registration_scope() == "unknown"
+              and (backroom.save_registration_scope("on-demand") or backroom.registration_scope() == "on-demand"))
+    finally:
+        backroom.park_store_path = _orig_park
+        backroom.REGISTRATION_STATE_PATH = _orig_scope_path
+
+_orig_apps2 = backroom.app_targets
+_orig_park2 = backroom.park_store_path
+_orig_scope2 = backroom.REGISTRATION_STATE_PATH
+_orig_skills2 = backroom.skill_targets
+with tempfile.TemporaryDirectory() as _td:
+    _touched = []
+    _store = Path(_td) / "parked-mcp.json"
+    _cfg = Path(_td) / "claude.json"
+    _cfg.write_text(json.dumps({"mcpServers": {"backroom": {
+        "command": sys.executable, "args": [str(ROOT / "backroom.py"), "mcp"]}}}), encoding="utf-8")
+    backroom.park_store_path = lambda: _store
+    backroom.REGISTRATION_STATE_PATH = Path(_td) / "registration.json"
+    backroom.skill_targets = lambda: []
+    backroom.app_targets = lambda: [{"app": "Claude Code", "path": _cfg, "kind": "json"}]
+    try:
+        backroom.configure_all()
+        _cfg_after = json.loads(_cfg.read_text(encoding="utf-8"))
+        check("configure default: machine-wide entry removed, on-demand entry written",
+              "backroom" not in _cfg_after["mcpServers"]
+              and backroom.parked_state() == "parked"
+              and backroom.registration_scope() == "on-demand")
+        backroom.configure_all(global_scope=True)
+        check("configure --global: machine-wide entry restored, on-demand entry dropped",
+              "backroom" in json.loads(_cfg.read_text(encoding="utf-8"))["mcpServers"]
+              and backroom.parked_state() == "absent"
+              and backroom.registration_scope() == "global")
+        backroom.configure_all()
+        backroom.restore_all()
+        check("restore: machine-wide entry, on-demand entry and scope record all gone",
+              "backroom" not in json.loads(_cfg.read_text(encoding="utf-8"))["mcpServers"]
+              and backroom.parked_state() == "absent"
+              and backroom.registration_scope() == "unknown")
+    finally:
+        backroom.app_targets = _orig_apps2
+        backroom.park_store_path = _orig_park2
+        backroom.REGISTRATION_STATE_PATH = _orig_scope2
+        backroom.skill_targets = _orig_skills2
+check("registration: doctor treats the on-demand default as healthy, machine-wide intent as a WARN",
+      [c["status"] for c in backroom.registration_checks(
+          "on-demand", [{"app": "X", "path": "p", "state": "NOT registered"}], "parked")] == ["PASS", "PASS"]
+      and [c["status"] for c in backroom.registration_checks(
+          "global", [{"app": "X", "path": "p", "state": "NOT registered"}], "absent")] == ["WARN", "PASS"]
+      and [c["status"] for c in backroom.registration_checks(
+          "on-demand", [{"app": "X", "path": "p", "state": "STALE (points to q)"}], "stale")] == ["WARN", "WARN"]
+      and not backroom.registration_checks("global", [], None))
 
 
 # --- second-opinion findings (Backroom review of the 0.2.0 code) --------------

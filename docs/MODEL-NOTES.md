@@ -1,10 +1,10 @@
 # Model notes — why Heretic Qwen3-14B, and what else was considered
 
 Researched 2026-12-08 on the maintainer rig (RTX 4080 SUPER, 16 GB). The job:
-an **explicit-content specialist** — frontier models consult it for depth on
-explicit, dark and erotic material and for a critique of their own drafts, so
+a **local specialist of last resort** — frontier models consult it for depth
+on adult and dark material after their own attempts are refused, so
 capability preservation matters as much as refusal removal. A model that never
-declines but got dumber writes and critiques worse.
+declines but got dumber writes worse.
 
 ## The contenders
 
