@@ -5,9 +5,9 @@ tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
 Version: 0.6.0
-Commit: f83e5be7392f7faf8ef872f4241faadcb085b1cb
+Commit: 5821f7d32eb74e5c9bace7cdcbc48de16bb9dab3
 Date: 2026-12-15
-Assessor: builder session — offline gate, CLI contract probes and doctor/status runs on the maintainer rig this pass; live model runs from 0.5.x stand for the unchanged consult path
+Assessor: builder session (offline gate, CLI contract probes, doctor/status on the maintainer rig), independent verifier, then the maintainer release session (CI + CodeQL on the tag commit, published zip re-hashed, configure + doctor through the installed shim); live model runs from 0.5.x stand for the unchanged consult path
 Verdict: usable-with-gaps
 Bar: Hermes-Vision-Forge (sibling forge, same house standard) for install/robustness/presentation; frontier models themselves for raw writing quality
 
@@ -18,7 +18,7 @@ Bar: Hermes-Vision-Forge (sibling forge, same house standard) for install/robust
 | Robustness (errors, edge cases, bad input, other mods/apps) | 4 | run: live faults reproduced and fixed in earlier releases (server killed mid-request, loopback through HTTP_PROXY, HDD mmap loads, raw tracebacks); 0.6.0: unknown commands, bad arguments and an empty `ask` brief return one JSON envelope with exit 2 and empty stderr; missing weights and a Hermes-Vision-Forge record naming a deleted model are reported by name with their fix instead of a misleading FAIL / "not installed". Gap: GPU lifecycle faults are covered by live runs, not automated tests |
 | Code and data health (structure, no dead or copied leftovers) | 4 | cmd: `python tests/check_units.py` (offline units incl. MCP handshake against a stub, config round-trips, leases, park store, agent contract, byte ceilings, public-text guard, release-zip contents), CI on Python 3.10 + 3.14 (Windows). Gap: one large module (backroom.py) |
 | Install, docs and packaging (a stranger can use it) | 4 | run: `install --dry-run`, `configure` (exit 0, 0 changes, on-demand entry current) and `doctor --json` on this rig; the model-free release zip built by `bundle --no-model` is checked by a unit for every file README and AGENTS.md name; README/MODEL-NOTES describe the 27B default. Gap: no outside clean-machine install; the full `install` (13.3 GB download + smoke) was not rerun in 0.6.0 |
-| Evidence (what was really run or seen, not assumed) | 4 | run: everything above on this rig with logs (`logs/backroom.log`); earlier independent verifier passes. Gap: builder is still the main assessor |
+| Evidence (what was really run or seen, not assumed) | 4 | run: everything above on this rig with logs (`logs/backroom.log`); independent verifier pass on 0.6.0. Release v0.6.0 = 5821f7d: CI 3.10/3.14 and CodeQL green on that SHA, 0 open Dependabot/code-scanning/secret-scanning alerts, `backroom-forge-v0.6.0.zip` (1,716,864 B, sha256 613daa1f…bda111) re-downloaded and matching both the published digest and a local rebuild; `configure` exit 0 and `backroom-forge doctor --json` verdict WARN with forge health PASS through the installed shim. Gap: no model-loading run in 0.6.0 |
 
 Scores: 1 broken, 2 works in part, 3 works with clear gaps, 4 good with small
 gaps, 5 matches the bar. A 4 or 5 needs evidence from running, seeing or
