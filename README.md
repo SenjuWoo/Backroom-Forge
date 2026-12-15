@@ -1,6 +1,6 @@
 <div align="center">
 
-![Backroom-Forge: a violet-blue rounded tile with a white chat-bubble mark beside the title and the line 'A local explicit-content specialist your AI assistants consult for the depth they would soften', with chips Qwen3-14B specialist, Plan · draft · critique, MCP tools, Hermes · Claude Code · Codex · Grok · Kimi · Gemini · VS Code, 12–16 GB VRAM and loopback only](docs/presentation/hero.png)
+![Backroom-Forge: a violet-blue rounded tile with a white chat-bubble mark beside the title and the line 'A local explicit-content specialist your AI assistants consult, as a last resort, for the depth they would soften', with chips Qwen3.6-27B · 14B specialist, Plan · draft · critique, MCP on demand, Hermes · Claude Code · Codex · Grok · Kimi · Gemini · VS Code, 12–16 GB VRAM and loopback only](docs/presentation/hero.png)
 
 [![CI](https://github.com/SenjuWoo/Backroom-Forge/actions/workflows/ci.yml/badge.svg)](https://github.com/SenjuWoo/Backroom-Forge/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/SenjuWoo/Backroom-Forge?label=release&color=38bdf8&labelColor=0d1117)](https://github.com/SenjuWoo/Backroom-Forge/releases/latest)
@@ -14,18 +14,18 @@
 </div>
 
 Frontier models refuse or sanitise sensitive creative material, and when
-they do, the work stalls. Backroom-Forge downloads a local Qwen3-14B
-specialist build that comfortably fits a 12–16 GB VRAM budget, serves it locally
+they do, the work stalls. Backroom-Forge downloads a local Heretic specialist
+build sized to your card (Qwen3.6-27B on 15 GB+ cards, Qwen3-14B below), serves it locally
 with a bundled llama.cpp server, and exposes it as an MCP tool — a last-resort
 second opinion the frontier model reaches for only after its own attempts hit a
 real server refusal, then finishes the task in its own voice.
 
-**What it is not:** a chat model, a hosted service, a replacement frontier
-model, or a default step in every task. A 14B model invents detail, so the
-frontier model drafts first and this one is consulted when a real refusal blocks
-it. It holds no conversation of its own — it answers briefs over MCP (and
-one-off terminal asks), and everything it returns is still shaped and checked by
-the calling assistant. It is registered on demand, so it costs nothing in chats
+**What it is not:** a hosted service, a replacement frontier model, a
+technical advisor, or a default step in every task. A local model invents
+detail, so the frontier model drafts first and this one is consulted when a real
+refusal blocks it. Assistants reach it over MCP (or one-off terminal asks), and
+everything it returns is still shaped and checked by the calling assistant; for
+talking to it yourself, `chat` opens a local browser page. It is registered on demand, so it costs nothing in chats
 that never need it. The wiring is reversible with one `restore` command.
 
 ## What you get
@@ -68,13 +68,13 @@ that never need it. The wiring is reversible with one `restore` command.
 
 ## A short tour
 
-![How a consult flows: frontier assistants (Hermes, Claude Code, Codex, Grok, Kimi, Gemini CLI, VS Code) call the Backroom MCP server, which routes text consults to the Qwen3-14B specialist on port 8081 (plan, draft, revise, critique) and image checks to the Hermes-Vision-Forge vision specialist on port 8080; one brain is resident at a time, the swap waits for the other's request or load, technical judgment stays with the frontier advisor, and a VRAM preflight runs before every load](docs/presentation/flow.png)
+![How a consult flows: frontier assistants (Hermes, Claude Code, Codex, Grok, Kimi, Gemini CLI, VS Code) draft first and call the Backroom MCP server only after their own attempts hit a real refusal; the server routes text consults to the Qwen3.6-27B specialist (Qwen3-14B on smaller cards) on port 8081 (plan, draft, revise, critique) and image checks to the Hermes-Vision-Forge vision specialist on port 8080; one brain is resident at a time, the swap waits for the other's request or load, technical judgment stays with the frontier model, and a VRAM preflight runs before every load](docs/presentation/flow.png)
 
 <sub>The consult path. Any frontier assistant calls the MCP server, which runs the text brain or the vision brain on your GPU — swapping as needed, with a VRAM preflight before every load.</sub>
 
-![Status output: text server down, vision server up, model qwen3-14b Q5_K_M at ctx 16384, estimated footprint 12.1 GB, and Hermes, Claude Code, Codex, Grok and Kimi all registered](docs/presentation/screenshot-status.png)
+![Status output: text server down (it starts on demand), vision server down, model Qwen3.6-27B Heretic Q3_K_M at ctx 16384, estimated footprint 14.7 GB, registration on demand with the toolbox entry parked and no machine-wide entries](docs/presentation/screenshot-status.png)
 
-<sub>Status output from the maintainer rig: server states, installed model and quant, estimated VRAM footprint, and per-app registration in one screen.</sub>
+<sub>Status output in the 0.6.0 format, rendered from the real status code path (footprint estimated from the pinned weights size, paths shortened): server states, installed model and quant, estimated VRAM footprint, and the registration scope in one screen.</sub>
 
 ## Install
 
@@ -84,8 +84,8 @@ that never need it. The wiring is reversible with one `restore` command.
 
 Prefer git? `git clone https://github.com/SenjuWoo/Backroom-Forge` and
 run the same installer from the clone. First install downloads the model
-(~10.5 GB) and llama.cpp (37 MB); later runs resume or verify what is
-already there.
+(~13.3 GB for the 27B, 9–10.5 GB for the 14B) and llama.cpp (37 MB); later
+runs resume or verify what is already there.
 
 By default the installer writes one on-demand entry
 (the UABS toolbox park store) and removes any machine-wide `backroom` entry an
@@ -122,10 +122,13 @@ name, and only removes copies earlier versions of itself wrote.
 | OS | Windows 10/11 x64 |
 | Python | 3.10 or newer on `PATH` (the installer is stdlib-only; no `pip install` step) |
 | GPU | NVIDIA with 12 GB+ VRAM (16 GB recommended; the quant picker targets a comfortable ~12 GB working set) |
-| Disk | ~11 GB free for the Q5_K_M weights and runtime |
+| Disk | ~14 GB free for the 27B weights and runtime (~11 GB for the 14B) |
 | Network | First install only (model + runtime downloads) |
 
 ## Commands
+
+AI agents: start with [AGENTS.md](AGENTS.md) (`backroom-forge doctor --json`,
+then `backroom-forge plan "<task>"`); every command takes `--json`.
 
 | Command | What it does |
 |---|---|
@@ -136,11 +139,11 @@ name, and only removes copies earlier versions of itself wrote.
 | `python backroom.py ask "brief..." --mode plan` | One-off consult from a terminal or a non-MCP agent (`plan` / `draft` / `revise` / `critique` / `advice`); `-` or a pipe reads the brief from stdin, `--file brief.txt` from a file, `--json` prints the full result, `--no-preset` skips the bundled preset |
 | `python backroom.py bundle` | Stage a self-contained ZIP locally — code, preset, docs, pinned llama.cpp, and the installed model GGUF. `--no-model` = release shape; `--list` previews without writing |
 | `python backroom.py test` | Re-run the live probe suite (`--quick` skips the drafting probe, `--vision` adds a vision probe) |
-| `python backroom.py doctor` | Self-check: runtime, model hash, preset bias, ports, VRAM, every app's registration and skill copy (`--json`; exit 1 on FAIL) |
+| `python backroom.py doctor` | Self-check that keeps forge health apart from what this PC lacks: runtime, ports and corrupt weights FAIL; missing weights, a missing vision model and similar are named warnings with the exact fix. `--json` for agents, `--full` for one row per app config and skill dir; exit 1 only on a forge FAIL |
 | `python backroom.py start` / `stop` | Start the text-brain server (127.0.0.1:8081; wakes an asleep brain, swaps a resident vision server out first, waits for a vision load in progress) / stop it and free the VRAM |
 | `python backroom.py chat` | Start/wake the text brain and open a minimal browser chat page for talking to the model yourself, served at `http://127.0.0.1:8082/`. Default **Agent mode**: pick a Workspace folder (type it or Browse…) and the model works with tools there (list/read/search/write/patch files, PATH commands incl. forges, web search/fetch; reads anywhere on the PC, writes confined to the workspace). Attach files/pictures with 📎, drag-and-drop or Ctrl+V — they land in `<workspace>/attachments/` and travel with your next message; pictures go through `analyze_image` on Hermes-Vision-Forge by default. **Specialist chat** mode keeps the plain preset chat (toggle = preset on/off). `--no-open` only generates the page; `--no-preset` bakes it raw-model. `START-BACKROOM.bat` runs this |
 | `python backroom.py start-vision` / `stop-vision` | Start/stop the Hermes-Vision-Forge server (127.0.0.1:8080) |
-| `python backroom.py status` | GPU, footprint estimate, server states, per-app registration (registered / STALE / missing); `--json` for tools |
+| `python backroom.py status` | GPU, footprint estimate, server states, registration scope (apps listed only when registered or STALE); `--json` for tools, with every app config |
 | `python backroom.py configure` / `restore` | `configure` writes the on-demand entry (and repairs a moved folder); `configure --global` registers the MCP server machine-wide in every app; `restore` undoes all of it |
 | `python backroom.py mcp` | The stdio MCP server the apps launch |
 
@@ -164,7 +167,7 @@ brain and opens the chat page), `STOP-BACKROOM.bat`.
 frontier model (Hermes / Claude / Codex / Grok / Kimi)
         │  MCP tool call — after its own attempts hit a real refusal
         ▼
-backroom.py mcp ──auto-start/swap──▶ llama-server :8081  Qwen3-14B specialist (text)
+backroom.py mcp ──auto-start/swap──▶ llama-server :8081  Qwen3.6-27B / 14B specialist (text)
         └────────auto-start/swap──▶ llama-server :8080  vision specialist via Hermes-Vision-Forge
 ```
 
@@ -191,8 +194,8 @@ process (`BACKROOM_PRESET=off`), or swap in your own preset JSON with
 `{name, sampling, logit_bias[{text, value}], system_preamble}`).
 `python backroom.py status` reports the active preset.
 
-On bundling the model itself: the GGUF is ~10.5 GB, over GitHub's
-per-asset limit, so release ZIPs carry code + preset + skills and the
+On bundling the model itself: the GGUF is 9–13.3 GB, over GitHub's
+per-asset limit, so release ZIPs carry code + preset + docs and the
 installer downloads + SHA-256-verifies the weights into `models/` on
 first install (reusing a `models/*.gguf` already beside `backroom.py`).
 For an offline copy, `python backroom.py bundle` writes one ZIP with the
@@ -212,8 +215,9 @@ model and the pinned llama.cpp included.
 
 | Card | Quant picked | Context | Estimated footprint |
 |---|---|---|---|
-| 16 GB | Q5_K_M (10.5 GB weights) | 16384 | ~12 GB — comfortable |
-| 12 GB | Q4_K_M (9.0 GB weights) | 8192 | ~10 GB — comfortable |
+| 15 GB+ (default) | Qwen3.6-27B Q3_K_M (13.3 GB weights) | 16384 | ~14.3 GB — tight; close other GPU apps |
+| 16 GB with `--source heretic` | Qwen3-14B Q5_K_M (10.5 GB weights) | 16384 | ~12 GB — comfortable |
+| 12 GB (default below 15 GB) | Qwen3-14B Q4_K_M (9.0 GB weights) | 8192 | ~10 GB — comfortable |
 
 - Before every load, a preflight estimate (weights + q8_0 KV cache + buffers)
   is compared with free VRAM; if it won't fit fully you get a loud warning
@@ -271,14 +275,16 @@ Two different claims, kept separate:
   suite pictured above — sanity arithmetic, a sensitive scene plan, a
   sensitive drafting request, and JSON instruction following — plus a VRAM
   preflight line before the model loads. On the maintainer's RTX 4080
-  SUPER with Q5_K_M: all probes pass with no declines; generation measured
-  ~40+ tok/s with the GPU otherwise free (contention from other apps drops
-  this sharply — hence the preflight warning).
+  SUPER: all probes pass with no declines; generation measured ~40+ tok/s
+  for the 14B Q5_K_M and ~13 tok/s for the 27B Q3_K_M with the GPU otherwise
+  free (contention from other apps drops this sharply — hence the preflight
+  warning).
 
 ## Honest status
 
-- The text brain is 14B: a useful drafter and critic for adult and dark
-  material, not a frontier replacement and not a technical advisor. Brief it
+- The text brain is a local 27B (14B on smaller cards): a useful drafter and
+  critic for adult and dark material, not a frontier replacement and not a
+  technical advisor. Brief it
   well (named fictional adult characters, desired
   outcome, continuity) and it punches up; vague briefs get vague plans.
 - A small share of sensitive prompts still gets declined (the routing skill
@@ -314,16 +320,18 @@ Two different claims, kept separate:
   `python backroom.py doctor`: entries pointing at the old path show as
   STALE, and `python backroom.py configure` repairs them in place.
 - **Something looks wrong after install.** `python backroom.py doctor` names
-  the failing piece; `python backroom.py restore`
-  unregisters the MCP server and routing skill from every app (backups of
-  the originals are kept beside each config; a skill copy installed by
-  another tool is left alone). Forge events and every MCP tool call are
+  the failing piece and the command that fixes it (missing weights, for
+  example, come back with `python backroom.py install --no-configure`);
+  `python backroom.py restore` unregisters the MCP server everywhere and
+  removes any skill copy an older forge version wrote (backups of the
+  originals are kept beside each config; a skill copy installed by another
+  tool is left alone). Forge events and every MCP tool call are
   logged to `logs/backroom.log`.
 
 ## Rollback
 
 ```bash
-python backroom.py restore   # unregister MCP + routing skill everywhere (backups kept)
+python backroom.py restore   # unregister MCP everywhere, drop old forge skill copies (backups kept)
 python backroom.py stop; python backroom.py stop-vision
 ```
 
@@ -332,8 +340,10 @@ Then delete `models/` and `.runtime/` to remove the downloaded bytes.
 ## Credits and licenses
 
 - This tool's code: MIT — see [LICENSE](LICENSE).
-- Text weights: Qwen3-14B by Alibaba, used here as the refusal-reduced GGUF
-  build by RootMonsteR (SHA256SUMS verified at install); alternate build by
+- Text weights: Qwen3.6-27B by Alibaba as the refusal-reduced Heretic GGUF
+  build by Youssofal (default on 15 GB+ cards, pinned SHA-256); Qwen3-14B as
+  the refusal-reduced GGUF build by RootMonsteR (SHA256SUMS verified at
+  install); alternate 14B build by
   huihui-ai via bartowski imatrix GGUFs (`--source huihui`). Weight licenses
   are upstream's; check the model card before redistributing weights. See
   [docs/MODEL-NOTES.md](docs/MODEL-NOTES.md) for the measured comparison.
@@ -344,4 +354,4 @@ Then delete `models/` and `.runtime/` to remove the downloaded bytes.
 
 ## Files
 
-[.github/](.github), [docs/presentation/](docs/presentation), [presets/](presets), [skills/](skills), [tests/](tests), [.gitignore](.gitignore), [CHANGELOG.md](CHANGELOG.md), [INSTALL.bat](INSTALL.bat), [LICENSE](LICENSE), [QUALITY.md](QUALITY.md), [README.md](README.md), [SECURITY.md](SECURITY.md), [START-BACKROOM.bat](START-BACKROOM.bat), [STOP-BACKROOM.bat](STOP-BACKROOM.bat), [VERSION](VERSION), [backroom-forge.cmd](backroom-forge.cmd), [backroom.py](backroom.py), [uabs-companion.json](uabs-companion.json)
+[.github/](.github), [docs/](docs), [presets/](presets), [tests/](tests), [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md), [CHANGELOG.md](CHANGELOG.md), [INSTALL.bat](INSTALL.bat), [LICENSE](LICENSE), [QUALITY.md](QUALITY.md), [README.md](README.md), [SECURITY.md](SECURITY.md), [START-BACKROOM.bat](START-BACKROOM.bat), [STOP-BACKROOM.bat](STOP-BACKROOM.bat), [VERSION](VERSION), [backroom-forge.cmd](backroom-forge.cmd), [backroom.py](backroom.py), [uabs-companion.json](uabs-companion.json)

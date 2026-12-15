@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- Source of docs/presentation/screenshot-status.png, generated from the real `status`
+     code path (footprint from the pinned weights size, paths shortened). -->
+<html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:#0b1222;font-family:"Segoe UI",sans-serif}
+.win{position:absolute;left:150px;top:90px;width:1620px;height:900px;border-radius:18px;background:#0d1117;
+ border:2px solid #24314d;box-shadow:0 30px 80px rgba(0,0,0,.5);overflow:hidden}
+.bar{height:56px;background:#161b26;display:flex;align-items:center;padding-left:24px;gap:12px;color:#8b98ae;font-size:20px}
+.d{width:16px;height:16px;border-radius:50%}
+pre{margin:0;padding:34px 44px;font-family:Consolas,"Cascadia Mono",monospace;font-size:27px;line-height:1.5;color:#d6deeb;white-space:pre-wrap}
+</style></head><body><div class="win"><div class="bar"><span class="d" style="background:#ff5f57"></span>
+<span class="d" style="background:#febc2e"></span><span class="d" style="background:#28c840"></span>
+<span style="margin-left:16px">Backroom-Forge — status</span></div><pre>&gt; backroom-forge status
+text_server: down
+text_base_url: http://127.0.0.1:8081/v1
+model: Qwen3.6-27B-Abliterated-Heretic-Uncensored-Q3_K_M.gguf
+source: heretic36
+quant: q3_k_m
+ctx_size: 16384
+vision_server: down
+vision_base_url: http://127.0.0.1:8080/v1
+vision_root: &lt;tools&gt;\Hermes-Vision-Forge
+gpu_vram_gb: 15.99
+gpu_free_gb: 12.97
+text_footprint_est_gb: 14.7
+text_idle_sleep_s: 900
+version: 0.6.0
+preset: WooJuice Backroom Specialist (enabled, 3034 chars, 6 bias entries, temperature 0.9)
+registration: on-demand (on-demand entry: parked)
+machine-wide: none in 16 app config(s) (on-demand default; per-app detail: status --json)</pre></div></body></html>

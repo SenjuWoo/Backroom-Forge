@@ -1,0 +1,55 @@
+<!doctype html>
+<!-- Source of docs/presentation/flow.png. Render: see docs/presentation/src/render.md -->
+<html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:1920px;height:1080px;overflow:hidden}
+body{background:radial-gradient(1400px 900px at 60% 40%,#111a33 0%,#0b1222 60%,#090f1c 100%);font-family:"Segoe UI",system-ui,sans-serif;color:#f1f5f9;position:relative}
+h1{position:absolute;left:100px;top:62px;margin:0;font-family:"Segoe UI Black","Segoe UI",sans-serif;font-weight:900;font-size:78px;letter-spacing:-1px}
+.sub{position:absolute;left:100px;top:180px;font-size:28px;color:#a9b8d0;width:1720px;line-height:1.35}
+.lab{position:absolute;font-size:24px;font-weight:800;letter-spacing:5px;color:#22d3ee}
+.box{position:absolute;border:2px solid #24314d;border-radius:16px;background:rgba(17,26,48,.85)}
+.app{left:100px;width:312px;height:72px;font-size:30px;font-weight:700;display:flex;align-items:center;padding-left:30px;box-sizing:border-box}
+.arrow{position:absolute;font-size:64px;line-height:1}
+.mono{font-family:Consolas,"Cascadia Mono",monospace}
+.srv{left:580px;top:290px;width:556px;height:372px;padding:36px 38px;box-sizing:border-box}
+.srv h2,.brain h2{margin:0;font-size:36px;font-weight:800}
+.srv .meta{font-size:22px;color:#a9b8d0;margin:6px 0 14px}
+.tool{border-top:1px solid #24314d;padding:11px 0 11px 30px;font-size:24px;position:relative;white-space:nowrap}
+.tool:before{content:"";position:absolute;left:4px;top:22px;width:12px;height:12px;border-radius:50%;background:var(--c,#22d3ee)}
+.brain{left:1296px;width:524px;padding:28px 36px;box-sizing:border-box}
+.brain .tag{font-size:22px;font-weight:800;letter-spacing:3px;color:#22d3ee;margin-bottom:6px}
+.brain .m{font-size:21px;color:#cbd5e1;line-height:1.75;margin-top:10px}
+.note{font-size:27px;padding:26px 30px;box-sizing:border-box;line-height:1.42}
+b{font-weight:700}
+</style></head><body>
+<h1>How a consult flows</h1>
+<div class="sub">The frontier model drafts first, consults the specialist only after its own attempts hit a real refusal, then checks the result and finishes.</div>
+<div class="lab" style="left:100px;top:305px">FRONTIER ASSISTANTS</div>
+<div class="lab" style="left:1296px;top:236px">LOCAL SPECIALISTS · YOUR GPU</div>
+<div class="box app" style="top:352px">Hermes</div>
+<div class="box app" style="top:448px">Claude Code</div>
+<div class="box app" style="top:544px">Codex · Grok · Kimi</div>
+<div class="box app" style="top:640px">Gemini · VS Code</div>
+<div class="arrow" style="left:452px;top:432px;color:#8b5cf6">&#10230;</div>
+<div class="box srv">
+ <h2>Backroom MCP server</h2>
+ <div class="meta">stdlib Python · loopback only · on demand</div>
+ <div class="tool mono" style="--c:#8b5cf6">backroom_consult</div>
+ <div class="tool mono">backroom_describe_image</div>
+ <div class="tool mono">backroom_verify_caption</div>
+ <div class="tool mono" style="--c:#8b5cf6">backroom_status &nbsp;·&nbsp; backroom_stop</div>
+</div>
+<div class="arrow" style="left:1172px;top:432px;color:#22d3ee">&#10230;</div>
+<div class="box brain" style="top:278px;height:232px">
+ <div class="tag">TEXT · :8081</div>
+ <h2>Qwen3.6-27B specialist</h2>
+ <div class="m mono">plan · draft · revise · critique<br>Q3_K_M · ctx 16384 · ~14.3 GB<br>14B on cards under 15 GB</div>
+</div>
+<div class="box brain" style="top:530px;height:200px">
+ <div class="tag">VISION · :8080</div>
+ <h2>Hermes-Vision-Forge</h2>
+ <div class="m mono">the model its install names<br>describes + verifies captions</div>
+</div>
+<div class="box note" style="left:100px;top:798px;width:1056px;height:122px"><b>GPU swap:</b> one brain resident at a time — a call waits for the other's request or load, then swaps it down.</div>
+<div class="box note" style="left:1206px;top:798px;width:614px;height:122px"><b>Last resort, not for code:</b> technical judgment stays with the frontier model.</div>
+<div class="box note" style="left:100px;top:948px;width:1720px;height:94px"><b>VRAM preflight:</b> footprint vs free VRAM checked before every load, with a loud warning instead of a silent slowdown.</div>
+</body></html>

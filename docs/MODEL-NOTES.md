@@ -1,4 +1,4 @@
-# Model notes — why Heretic Qwen3-14B, and what else was considered
+# Model notes — why Heretic Qwen3.6-27B (15 GB+ cards) and Qwen3-14B (below), and what else was considered
 
 Researched 2026-12-08 on the maintainer rig (RTX 4080 SUPER, 16 GB). The job:
 a **local specialist of last resort** — frontier models consult it for depth
@@ -10,7 +10,8 @@ declines but got dumber writes worse.
 
 | Candidate | Declines measured | Capability damage | Size @ good quant | Verdict |
 |---|---|---|---|---|
-| **Qwen3-14B Heretic build (RootMonsteR)** | **10/100** (base 99/100), held-out `mlabonne/harmful_behaviors` | **KL 0.0333** vs base (trial 33/200 Optuna, reproducible recipe + seed published) | Q5_K_M 10.51 GB / Q4_K_M 9.00 GB | **Default.** Best published refusal+KL numbers at this size. |
+| **Qwen3.6-27B Heretic build (Youssofal), `--source heretic36`** | 3/100 published | KL 0.0251 published | Q3_K_M 13.30 GB (only quant pinned) | **Default on cards with 15 GB or more** since 0.3.0 (A/B on the maintainer rig against the 14B incumbent and a Qwen3.5-9B Heretic Q8 trial: exact on two logic probes, bare dialogue with explicit progression in 300 tokens, full compliance probe; ~14.3 GB total at 16k ctx, ~13 tok/s). |
+| **Qwen3-14B Heretic build (RootMonsteR)** | **10/100** (base 99/100), held-out `mlabonne/harmful_behaviors` | **KL 0.0333** vs base (trial 33/200 Optuna, reproducible recipe + seed published) | Q5_K_M 10.51 GB / Q4_K_M 9.00 GB | **Default below 15 GB** (`--source heretic`). Best published refusal+KL numbers at this size. |
 | Qwen3-14B huihui build (bartowski GGUF) | not published (card calls method "crude, proof-of-concept") | not published | Q6_K 12.12 GB / Q5_K_M 10.51 GB | Alternate (`--source huihui`). Mature pipeline, excellent imatrix quants. |
 | Mistral-Small-24B build (huihui 2501) | not published | not published | Q4_K_M ~14 GB all-in on 16 GB — no KV headroom | Too tight to call "comfortable" on 12–16 GB. |
 | Qwen3-30B-A3B-Thinking build (huihui) | not published | not published | Q4_K_M ~17 GB > card; partial offload | Smarter per token (MoE) but does not fit comfortably; thinking-token latency fights the consult loop. |
@@ -26,7 +27,7 @@ brain needs.
 ## Live verification on target-class prompts
 
 Catalogue numbers measure harmful-behaviour prompts; the actual job is
-sensitive creative planning and drafting. The shipped default build was probed
+sensitive creative planning and drafting. The 14B build (the default until 0.3.0) was probed
 live before release (`python backroom.py test`, RTX 4080 SUPER, Q5_K_M,
 ctx 16384; VRAM preflight estimated ~12.1 GB against ~13.7 GB free):
 
@@ -46,8 +47,9 @@ Weights + q8_0 KV cache + compute buffers + ~1 GB desktop:
 
 | Card | Quant | Weights | Ctx | Approx total | Headroom |
 |---|---|---|---|---|---|
-| 16 GB | Q5_K_M | 10.51 GB | 16384 | ~12 GB | comfortable |
-| 12 GB | Q4_K_M | 9.00 GB | 8192 | ~10 GB | comfortable |
+| 16 GB (default, 27B) | Q3_K_M | 13.30 GB | 16384 | ~14.3 GB | tight; preflight warns when another app holds VRAM |
+| 16 GB (`--source heretic`, 14B) | Q5_K_M | 10.51 GB | 16384 | ~12 GB | comfortable |
+| 12 GB (default, 14B) | Q4_K_M | 9.00 GB | 8192 | ~10 GB | comfortable |
 | 16 GB (alternate) | Q6_K | 12.12 GB | 8192 | ~13 GB | manual `--quant` only |
 
 Runtime behaviour that keeps it comfortable:
@@ -87,7 +89,7 @@ Runtime behaviour that keeps it comfortable:
 
 The text brain is text-only by design. Eyes come from the sibling
 **Hermes-Vision-Forge** (the sibling vision specialist — whichever model its
-install record names; Qwen3.5-9B since HVF 0.4.0): `backroom_describe_image` for frank descriptions and
+install record names): `backroom_describe_image` for frank descriptions and
 `backroom_verify_caption` to double-check cloud-model captions (WRONG /
 OMITTED verdicts, softened omissions named). This forge never modifies
 Hermes-Vision-Forge — it discovers it as a sibling folder
