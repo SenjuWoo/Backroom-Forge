@@ -14,7 +14,7 @@
       "note": "git pull --ff-only in the checkout (or extract a newer release ZIP over it), then INSTALL.bat / python backroom.py install — downloads resume and the pinned SHA-256 is re-checked only when the files changed"
     },
     "doctor": {
-      "entrypoint": ["python", "backroom.py", "status"],
+      "entrypoint": ["python", "backroom.py", "doctor", "--json"],
       "cwd": "."
     },
     "verify": {

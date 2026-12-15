@@ -1148,5 +1148,260 @@ def agent_surface():
 
 agent_surface()
 
+
+# --- 0.6.0: agent contract (AGENTS.md is the one home; every claim tested here) --
+def _cli(*argv, stdin=""):
+    r = subprocess.run([sys.executable, str(ROOT / "backroom.py"), *argv], input=stdin,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       timeout=60, cwd=str(ROOT), env={**os.environ, "BACKROOM_NO_AUTOSTART": "1"})
+    return r.returncode, r.stdout, r.stderr
+
+
+def _env_json(out):
+    try:
+        return json.loads(out)
+    except ValueError:
+        return None
+
+
+def agent_contract():
+    import re as _re
+    parser = backroom.build_parser()
+    public = backroom.public_commands(parser)
+    check("contract: chat-serve is hidden, the rest are public",
+          "chat-serve" not in public and {"doctor", "plan", "capabilities", "ask", "install"} <= set(public))
+    needs = {"plan": ["x"]}
+    ok = True
+    for name in public:
+        try:
+            ns = parser.parse_args([name, *needs.get(name, []), "--json"])
+            ok = ok and ns.json is True
+        except backroom.UsageError:
+            ok = False
+    check("contract: every public command accepts --json", ok)
+
+    code, out, err = _cli("bogus", "--json")
+    env = _env_json(out)
+    check("contract: unknown command under --json -> one envelope on stdout, stderr empty, exit 2",
+          code == 2 and err == "" and isinstance(env, dict) and env.get("ok") is False
+          and env.get("error") and env.get("fix") and env.get("next", "").startswith("backroom-forge ")
+          and "chat-serve" not in out)
+    code, out, err = _cli("doctr", "--json")
+    check("contract: a near-miss command names the subcommand in next",
+          code == 2 and err == "" and (_env_json(out) or {}).get("next") == "backroom-forge capabilities doctor")
+    code, out, err = _cli("ask", "--mode", "nope", "x", "--json")
+    check("contract: bad argument under --json -> envelope naming the subcommand",
+          code == 2 and err == "" and (_env_json(out) or {}).get("next") == "backroom-forge capabilities ask")
+    code, out, err = _cli("ask", "--json", stdin="")
+    env = _env_json(out) or {}
+    check("contract: ask with no brief under --json -> envelope, exit 2, stderr empty",
+          code == 2 and err == "" and env.get("ok") is False and "ask" in env.get("next", ""))
+    code, out, err = _cli("bogus")
+    check("contract: text-mode usage error stays argparse text on stderr, exit 2",
+          code == 2 and out == "" and "unknown command 'bogus'" in err)
+    code, out, err = _cli("stop", "--json", "--help")
+    check("contract: action commands take --json (help exits 0 without acting)",
+          code == 0 and "--json" in out)
+    code, out, err = _cli("install", "--dry-run", "--json")
+    env = _env_json(out) or {}
+    check("contract: an action command under --json answers with one result envelope",
+          code == 0 and env.get("ok") is True and env.get("command") == "install"
+          and any("plan: source=" in line for line in env.get("output", [])))
+    code, out, err = _cli("--version")
+    check("contract: --version exits 0 and acts on nothing", code == 0 and backroom.VERSION in out)
+    code, out, err = _cli("--help")
+    check("contract: --help shows no hidden command or SUPPRESS marker",
+          code == 0 and "SUPPRESS" not in out and "chat-serve" not in out)
+
+    # bounded listings: under 8 KB by default, --full for everything
+    ceiling = 8192
+    sizes = {}
+    for argv in (["capabilities"], ["doctor"], ["doctor", "--json"], ["status"], ["status", "--json"]):
+        code, out, err = _cli(*argv)
+        sizes[" ".join(argv)] = len(out.encode("utf-8"))
+    check(f"contract: default listings stay under {ceiling} B {sizes}",
+          all(0 < n < ceiling for n in sizes.values()))
+    code, out, err = _cli("capabilities")
+    cap = _env_json(out) or {}
+    code_f, out_f, _ = _cli("capabilities", "--full")
+    capf = _env_json(out_f) or {}
+    check("contract: capabilities brief by default, --full lists arguments, no SUPPRESS",
+          isinstance(cap.get("commands"), dict) and isinstance(capf.get("commands"), list)
+          and "SUPPRESS" not in out + out_f and "chat-serve" not in out + out_f
+          and cap.get("mcp_tools") == [t["name"] for t in backroom.TOOLS])
+    check("contract: piped JSON is compact", out.startswith("{\"") and "\n " not in out)
+
+    # AGENTS.md: the one home, true and short; CLAUDE.md only points at it
+    agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    check("contract: AGENTS.md exists and is under 6 KB", 0 < len(agents.encode("utf-8")) < 6144)
+    check("contract: CLAUDE.md is the single line @AGENTS.md",
+          (ROOT / "CLAUDE.md").read_text(encoding="utf-8").strip() == "@AGENTS.md")
+    named = set(_re.findall(r"`backroom-forge ([a-z][a-z-]*)", agents))
+    check(f"contract: every command AGENTS.md names exists {sorted(named - set(public))}",
+          named and named <= set(public))
+    tools = set(_re.findall(r"\bbackroom_[a-z_]+\b", agents))
+    check("contract: AGENTS.md names exactly the real MCP tools",
+          tools == {t["name"] for t in backroom.TOOLS})
+    check("contract: AGENTS.md carries no stale template claims",
+          "test_agent_contract" not in agents and "`run`" not in agents)
+    for gate_cmd in ("python tests/check_units.py", "install --dry-run"):
+        check(f"contract: AGENTS.md gate names {gate_cmd!r}, and CI runs it",
+              gate_cmd in agents and gate_cmd in (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+
+
+agent_contract()
+
+
+# --- 0.6.0: doctor separates forge health from what the PC lacks ---------------
+def doctor_health():
+    saved = (backroom.load_record, backroom.MODELS_DIR, backroom.registrations, backroom.skill_targets,
+             backroom.park_store_path, backroom.find_llama_server, backroom.gpu_free_gb)
+    saved_env = os.environ.get("BACKROOM_VISION_ROOT")
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        (td / "models").mkdir()
+        hv = td / "hvf"
+        try:
+            backroom.load_record = lambda: {"source": "heretic36", "model_file": "gone.gguf", "ctx_size": 16384}
+            backroom.MODELS_DIR = td / "models"
+            backroom.registrations = lambda: [{"app": "A", "path": "p", "state": "NOT registered"},
+                                              {"app": "B", "path": "q", "state": "NOT registered"}]
+            backroom.park_store_path = lambda: None
+            backroom.find_llama_server = lambda: Path("llama-server.exe")
+            backroom.gpu_free_gb = lambda: None
+            sk = td / "skills"
+            (sk / "a" / backroom.SKILL_NAME).mkdir(parents=True)
+            (sk / "a" / backroom.SKILL_NAME / "SKILL.md").write_text("bundle text\n", encoding="utf-8")
+            backroom.skill_targets = lambda: [sk / "a", sk / "b"]
+            os.environ["BACKROOM_VISION_ROOT"] = str(hv)
+
+            rep = backroom.doctor_report()
+            w = next(c for c in rep["checks"] if c["check"] == "model weights")
+            check("doctor: missing weights are one named WARN with the exact restore command",
+                  w["status"] == "WARN" and w["fix"] == "backroom-forge install --no-configure --source heretic36"
+                  and w["fix"] in w["detail"])
+            check("doctor: missing weights keep forge health green (exit 0)",
+                  rep["forge_health"] == "PASS" and rep["verdict"] == "WARN" and rep["ok"] is True
+                  and "model weights" in rep["warnings"] and rep["next"] == w["fix"])
+            check("doctor: text server down is the on-demand resting state, not a warning",
+                  next(c for c in rep["checks"] if c["check"] == "text server")["status"] == "PASS")
+            names = [c["check"] for c in rep["checks"]]
+            check("doctor: healthy per-app/per-skill rows fold into one line each by default",
+                  "machine-wide registration" in names and "forge skill copies" in names
+                  and not any(n.startswith("registered:") or n.startswith("skill:") for n in names))
+            full = [c["check"] for c in backroom.doctor_report(full=True)["checks"]]
+            check("doctor --full: one row per app config and per skill dir",
+                  sum(n.startswith("registered:") for n in full) == 2 and sum(n.startswith("skill:") for n in full) == 2)
+
+            # vision: absent / installed-but-recorded-model-missing / ok
+            st, detail, fix = backroom.vision_state()
+            check("vision: absent forge is reported as absent", st == "absent" and fix)
+            (hv / "models").mkdir(parents=True)
+            (hv / "hermes_vision.py").write_text("# stub\n", encoding="utf-8")
+            (hv / ".runtime").mkdir()
+            (hv / ".runtime" / "install.json").write_text(json.dumps({"main_gguf": "deleted-9b.gguf",
+                                                                       "mmproj": "mmproj.gguf"}), encoding="utf-8")
+            (hv / "models" / "other-26b.gguf").write_bytes(b"x")
+            (hv / "models" / "mmproj.gguf").write_bytes(b"x")
+            st, detail, fix = backroom.vision_state()
+            check("vision: installed but recorded model missing is named, with the owner's repair command",
+                  st == "model-missing" and "deleted-9b.gguf" in detail and "hermes_vision.py" in fix
+                  and "doctor" in fix and "start-vision" in detail)
+            check("vision: another gguf is never guessed in place of the recorded one",
+                  backroom._vision_model_paths()[0] is None)
+            saved_conf = backroom._port_conflict, backroom._adopt_if_listening
+            backroom._port_conflict = lambda port: ""
+            backroom._adopt_if_listening = lambda *a, **k: False
+            try:
+                backroom.start_vision_server()
+                raised = ""
+            except RuntimeError as e:
+                raised = str(e)
+            finally:
+                backroom._port_conflict, backroom._adopt_if_listening = saved_conf
+            check("vision: start-vision error carries the same precise text (no GPU work)",
+                  "deleted-9b.gguf" in raised and "hermes_vision.py" in raised)
+            (hv / "models" / "deleted-9b.gguf").write_bytes(b"x")
+            check("vision: recorded model present -> ok", backroom.vision_state()[0] == "ok")
+        finally:
+            (backroom.load_record, backroom.MODELS_DIR, backroom.registrations, backroom.skill_targets,
+             backroom.park_store_path, backroom.find_llama_server, backroom.gpu_free_gb) = saved
+            if saved_env is None:
+                os.environ.pop("BACKROOM_VISION_ROOT", None)
+            else:
+                os.environ["BACKROOM_VISION_ROOT"] = saved_env
+
+
+doctor_health()
+
+
+# --- 0.6.0: public tracked text names only the public handle -------------------
+def public_text_guard():
+    import re as _re
+    files = subprocess.run(["git", "ls-files"], capture_output=True, text=True, cwd=str(ROOT)).stdout.split()
+    if not files:
+        check("public text: git ls-files available (skipped outside a checkout)", True)
+        return
+    home_path = _re.compile(r"[A-Za-z]:[\\/]+(?:Users|Documents and Settings)[\\/]+[^\\/\s\"'<>]+", _re.I)
+    private = [w for w in {os.environ.get("USERNAME", ""), os.environ.get("USER", "")}
+               if len(w) >= 3 and w.lower() not in {"runneradmin", "runner", "user", "admin", "root"}]
+    hits = []
+    for rel in files:
+        p = ROOT / rel
+        if p.suffix.lower() in {".png", ".jpg", ".zip", ".gguf"} or not p.is_file():
+            continue
+        text = p.read_text(encoding="utf-8", errors="replace")
+        for m in home_path.finditer(text):
+            if not _re.search(r"[\\/](?:<[^>]+>|you|name|USERNAME|%USERNAME%|\$env:USERNAME|me)$", m.group(0), _re.I):
+                hits.append(f"{rel}: {m.group(0)}")
+        for w in private:
+            if _re.search(rf"\b{_re.escape(w)}\b", text, _re.I):
+                hits.append(f"{rel}: local user name")
+        if _re.search(r"[A-Za-z]:[\\/]+Backup[\\/]", text):
+            hits.append(f"{rel}: drive layout")
+    check(f"public text: no home path, local user name or drive layout in tracked files {hits[:5]}", not hits)
+
+
+public_text_guard()
+
+
+# --- 0.6.0: everything the docs name ships in the release archive --------------
+def release_archive():
+    import re as _re
+    import zipfile as _zf
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / "backroom-forge-test.zip"
+        args = type("A", (), {"out": str(out), "no_model": True, "list_only": False})()
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()):
+            backroom.cmd_bundle(args)
+        names = set(_zf.ZipFile(out).namelist())
+    check("archive: model-free release zip carries no weights or runtime zip",
+          not any(n.endswith(".gguf") or n.startswith(".runtime/") for n in names))
+    named = set()
+    for doc in ("README.md", "AGENTS.md"):
+        text = (ROOT / doc).read_text(encoding="utf-8")
+        for link in _re.findall(r"\]\(([^)#\s]+)\)", text):
+            if "://" not in link and not link.startswith("mailto:"):
+                named.add(link.rstrip("/"))
+        named.update(_re.findall(r"`((?:[\w.-]+/)*[\w-]+\.(?:md|py|bat|cmd|json|png))`", text))
+    missing = []
+    for n in sorted(named - backroom._BUNDLE_SKIP_NAMES):  # maintainer-local paperwork never ships
+        if n.startswith(("logs/", "tests_out/", ".runtime/", "models/")):  # run output, named as such
+            continue
+        if (ROOT / n).is_dir():
+            if not any(x.startswith(n + "/") for x in names):
+                missing.append(n + "/")
+        elif (ROOT / n).is_file() and n not in names:
+            missing.append(n)
+        elif not (ROOT / n).exists() and n not in names and "/" in n and not n.startswith(("logs/", "tests_out/", ".runtime/")):
+            missing.append(n + " (named but absent)")
+    check(f"archive: every file README/AGENTS.md name is in the release zip {missing}", not missing and named)
+    check("archive: agent contract files ship", {"AGENTS.md", "CLAUDE.md", "backroom.py", "VERSION"} <= names)
+
+
+release_archive()
+
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

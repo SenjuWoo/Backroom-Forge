@@ -71,7 +71,7 @@ RUNTIME_DIR = ROOT / ".runtime"
 LOGS_DIR = ROOT / "logs"
 TESTS_OUT = ROOT / "tests_out"
 
-VERSION = "0.5.1"
+VERSION = "0.6.0"
 PORT = 8081
 DEFAULT_BASE_URL = f"http://127.0.0.1:{PORT}/v1"
 BASE_URL = os.environ.get("BACKROOM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
@@ -147,7 +147,7 @@ SOURCES = {
         "sha256sums": False,
     },
     "heretic36": {
-        "label": "Heretic Qwen3.6-27B build (Q3_K_M; ~13.8 GB runtime at 8k ctx)",
+        "label": "Heretic Qwen3.6-27B build (Q3_K_M; ~14.3 GB runtime at 16k ctx)",
         "repo": "Youssofal/Qwen3.6-27B-Abliterated-Heretic-Uncensored-GGUF",
         "quants": {
             "q3_k_m": "Qwen3.6-27B-Abliterated-Heretic-Uncensored-Q3_K_M.gguf",
@@ -251,6 +251,18 @@ def log(msg: str) -> None:
                 fh.write(f"{datetime.now().isoformat(timespec='seconds')} pid={os.getpid()} {msg}\n")
     except OSError:
         pass
+
+
+def emit_json(obj, ensure_ascii: bool = True) -> None:
+    """CLI JSON on stdout: indented for a person at a terminal, compact when
+    piped (agents pay per byte)."""
+    tty = False
+    try:
+        tty = sys.stdout.isatty()
+    except (AttributeError, ValueError):
+        pass
+    print(json.dumps(obj, ensure_ascii=ensure_ascii, indent=2 if tty else None,
+                     separators=None if tty else (",", ":")))
 
 
 _NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW: tools must never flash console windows
@@ -1173,8 +1185,8 @@ def start_vision_server(on_wait=None) -> int:
         raise RuntimeError(f"port {VISION_PORT} is held by {conflict}, not a llama-server — stop it first")
     main_p, proj_p, rec = _vision_model_paths()
     if not main_p:
-        raise RuntimeError(f"Hermes-Vision-Forge model not found under {vision_root()} — "
-                           "run its installer first (or set BACKROOM_VISION_ROOT)")
+        _vs, vdetail, vfix = vision_state()
+        raise RuntimeError(f"{vdetail} (fix: {vfix})")
     ctx = int(rec.get("ctx_size", 8192))
     vram_preflight("vision", weights_gb_of(main_p) + (weights_gb_of(proj_p) if proj_p else 0.0), ctx)
     cli = _vision_cli()
@@ -2790,8 +2802,9 @@ def cmd_install(args) -> int:
     if args.quant:
         quant_key = normalize_quant(args.quant)
         if quant_key not in SOURCES[source]["quants"]:
-            raise SystemExit(f"quant {args.quant} not available for source {source}; "
-                             f"choose from {sorted(SOURCES[source]['quants'])}")
+            raise UsageError(f"quant {args.quant} not available for source {source}", cmd="install",
+                             fix=f"choose from {sorted(SOURCES[source]['quants'])}",
+                             next_cmd="backroom-forge capabilities install")
     filename = SOURCES[source]["quants"][quant_key]
     model_path = MODELS_DIR / filename
     expected_size = SOURCES[source].get("sizes", {}).get(filename)
@@ -3745,7 +3758,7 @@ def restore_all() -> int:
 BUNDLE_FILES = [
     "backroom.py", "backroom-forge.cmd", "INSTALL.bat", "START-BACKROOM.bat",
     "STOP-BACKROOM.bat", "README.md", "CHANGELOG.md", "LICENSE", "VERSION",
-    "SECURITY.md", "QUALITY.md", "uabs-companion.json",
+    "SECURITY.md", "QUALITY.md", "uabs-companion.json", "AGENTS.md", "CLAUDE.md",
 ]
 BUNDLE_DIRS = ["presets", "docs", ".github", "tests"]
 _BUNDLE_SKIP_NAMES = {"__pycache__", "BUNDLE-PROMPT.md", "STATE.md", "PLAN.md",
@@ -4205,24 +4218,43 @@ def cmd_status(as_json: bool = False) -> int:
         st["registration_scope"] = registration_scope()
         st["on_demand_entry"] = parked_state() if park_store_path() else "no-bundle"
         st["installed"] = bool(load_record())
-        print(json.dumps(st, indent=2))
+        emit_json(st)
         return 0
     for k, v in st.items():
         print(f"{k}: {v}")
-    print(f"registration: {registration_scope()}"
+    scope = registration_scope()
+    print(f"registration: {scope}"
           + (f" (on-demand entry: {parked_state()})" if park_store_path() else " (no bundle: CLI/chat only)"))
-    print("configured apps:")
-    for r in regs:
-        print(f"  {r['app']}: {r['state']}  ({r['path']})")
-    if not load_record():
-        print("record: (not installed — run: python backroom.py install)")
+    shown = regs if scope == "global" else [r for r in regs if r["state"] == "registered"
+                                             or r["state"].startswith("STALE")]
+    if scope != "global":
+        print(f"machine-wide: {len(shown) or 'none'}"
+              + (" registered" if shown else f" in {len(regs)} app config(s) (on-demand default; "
+                 "per-app detail: status --json)"))
+    if shown:
+        print("configured apps:")
+        for r in shown:
+            print(f"  {r['app']}: {r['state']}  ({r['path']})")
+    rec = load_record()
+    if not rec:
+        print("record: (not installed — run: backroom-forge install)")
+    elif rec.get("model_file") and not (MODELS_DIR / rec["model_file"]).exists():
+        print(f"weights: {rec['model_file']} is not on disk — restore: {model_restore_command(rec)}")
     return 0
 
 
-def registration_checks(scope: str, regs: list[dict], parked: str | None) -> list[dict]:
+def registration_checks(scope: str, regs: list[dict], parked: str | None, full: bool = True) -> list[dict]:
     """Doctor rows for registration. On-demand is the default, so 'no machine-wide
-    entry' is PASS unless the last configure asked for machine-wide."""
+    entry' is PASS unless the last configure asked for machine-wide. With
+    full=False the healthy 'no machine-wide entry' rows fold into one line, so
+    an agent reading the default doctor sees one row per real finding."""
     out = []
+    quiet = [r for r in regs if r["state"] != "registered" and not r["state"].startswith("STALE")]
+    if not full and scope != "global" and quiet:
+        out.append({"check": "machine-wide registration", "status": "PASS",
+                    "detail": f"none in {len(quiet)} app config(s) — on-demand is the default "
+                              "(per-app rows: doctor --full)"})
+        regs = [r for r in regs if r not in quiet]
     for r in regs:
         state = r["state"]
         if state == "registered":
@@ -4249,27 +4281,65 @@ def registration_checks(scope: str, regs: list[dict], parked: str | None) -> lis
     return out
 
 
-def doctor_checks() -> list[dict]:
+def model_restore_command(rec: dict | None = None) -> str:
+    """The exact command that puts the recorded weights back (resumable .part
+    download, pinned SHA-256 re-check, machine configs left alone)."""
+    rec = load_record() if rec is None else rec
+    src = rec.get("source", "")
+    return "backroom-forge install --no-configure" + (f" --source {src}" if src in SOURCES else "")
+
+
+def vision_state() -> tuple[str, str, str]:
+    """(state, detail, fix) for Hermes-Vision-Forge; state is 'ok',
+    'model-missing' or 'absent'. A record that names a model which is gone is
+    reported as such; another gguf is never guessed in its place (a wrong
+    model + mmproj pair breaks vision)."""
+    root = vision_root()
+    main_p, _proj, rec = _vision_model_paths()
+    if main_p:
+        return "ok", f"{root} (model {main_p.name})", ""
+    cli = _vision_cli()
+    models = root / "models"
+    if not cli and not models.is_dir():
+        return "absent", (f"Hermes-Vision-Forge not found at {root} — the vision tools are "
+                          "unavailable until it is installed"), \
+            "install Hermes-Vision-Forge beside this forge, or set BACKROOM_VISION_ROOT"
+    fix = (f'python "{cli}" doctor' if cli else f"reinstall Hermes-Vision-Forge in {root}")
+    named = rec.get("main_gguf")
+    what = (f"its recorded model {named} is not in {models}" if named
+            else f"no vision model in {models}")
+    return "model-missing", (f"Hermes-Vision-Forge is installed but {what} — repair it there "
+                             f"with its own doctor, then backroom-forge start-vision"), fix
+
+
+def doctor_checks(full: bool = False) -> list[dict]:
     """Self-check of everything a consult depends on. Each item:
-    {check, status: PASS|WARN|FAIL, detail}."""
+    {check, status: PASS|WARN|FAIL, detail[, fix]}. FAIL is reserved for the
+    forge itself (runtime, port, corrupt weights); what the PC lacks — the
+    downloaded weights, the sibling vision forge, a running server — is a named
+    WARN carrying its fix. full=True lists every app config and skill dir."""
     out: list[dict] = []
 
-    def add(check, status, detail):
-        out.append({"check": check, "status": status, "detail": detail})
+    def add(check, status, detail, fix=None):
+        out.append({"check": check, "status": status, "detail": detail, **({"fix": fix} if fix else {})})
 
     add("python", "PASS" if sys.version_info >= (3, 10) else "FAIL", sys.version.split()[0])
     rec = load_record()
     exe = find_llama_server()
-    add("llama.cpp runtime", "PASS" if exe else "FAIL", str(exe) if exe else "missing — run install")
+    add("llama.cpp runtime", "PASS" if exe else "FAIL", str(exe) if exe else "missing — run install",
+        None if exe else "backroom-forge install")
     mf = rec.get("model_file")
     if not mf:
-        add("model", "FAIL", "not installed — run install")
+        add("model", "WARN", "not installed — no weights downloaded yet", "backroom-forge install")
     else:
         mp = MODELS_DIR / mf
         src = SOURCES.get(rec.get("source", ""), {})
         want = src.get("sizes", {}).get(mf)
         if not mp.exists():
-            add("model", "FAIL", f"{mf} missing — run install")
+            add("model weights", "WARN",
+                f"{mf} is not on disk (removed from models/; the forge code is healthy, a consult "
+                f"cannot run until the weights are back) — restore: {model_restore_command(rec)}",
+                model_restore_command(rec))
         elif want and mp.stat().st_size != want:
             add("model", "FAIL", f"{mf} is {mp.stat().st_size} bytes, expected {want}")
         else:
@@ -4289,10 +4359,11 @@ def doctor_checks() -> list[dict]:
             add("text port", "FAIL", f"{PORT} held by {conflict}")
         state = server_state()
         up = state == "up"
-        add("text server", "PASS" if state != "down" else "WARN",
+        # down is the on-demand resting state, not a defect: a consult starts it
+        add("text server", "PASS",
             {"up": "up", "asleep": "asleep (weights unloaded; the next consult reloads them)",
              "loading": "loading (weights still loading; a consult waits for it)"}.get(
-                state, "down (auto-starts on first consult)"))
+                state, "down (on demand: auto-starts on the first consult)"))
         if up and p.get("enabled"):
             rep: dict = {}
             n = len(resolve_logit_bias(BASE_URL, p.get("logit_bias", []), rep))
@@ -4302,9 +4373,8 @@ def doctor_checks() -> list[dict]:
     conflict_v = _port_conflict(VISION_PORT)
     if conflict_v:
         add("vision port", "FAIL", f"{VISION_PORT} held by {conflict_v}")
-    main_p, _proj, _vr = _vision_model_paths()
-    add("vision forge", "PASS" if main_p else "WARN",
-        f"{vision_root()} ({'model found' if main_p else 'not installed — vision tools unavailable'})")
+    vstate, vdetail, vfix = vision_state()
+    add("vision forge", "PASS" if vstate == "ok" else "WARN", vdetail, vfix)
     free = gpu_free_gb()
     if mf and (MODELS_DIR / mf).exists():
         need = estimate_vram_gb(weights_gb_of(MODELS_DIR / mf), int(rec.get("ctx_size", 16384)))
@@ -4316,39 +4386,69 @@ def doctor_checks() -> list[dict]:
                 f"need ~{need:.1f} GB, free {free:.1f} GB" + (" (a backroom brain is resident)" if loaded else ""))
     scope = registration_scope()
     out.extend(registration_checks(scope, registrations(),
-                                   parked_state() if park_store_path() else None))
+                                   parked_state() if park_store_path() else None, full=full))
+    # Installed-skill drift, by content: skill_owner() matches the forge's own
+    # marker or a known forge SHA-256 of the file text, never a version stamp.
+    # The forge ships no skill (the bundle owns backroom-consult), so the only
+    # finding is a copy an earlier forge version wrote that is still on disk.
+    forge_copies, others = [], 0
     for root in skill_targets():
         owner = skill_owner(root / SKILL_NAME)
         if owner == "forge":
-            add(f"skill: {root}", "WARN",
-                "a copy earlier versions of this forge wrote is still here — run configure to remove it (the bundle owns backroom-consult)")
+            forge_copies.append(root)
         elif owner == "foreign":
-            add(f"skill: {root}", "PASS", "present (owned by the bundle or the user)")
-        else:
-            add(f"skill: {root}", "PASS", "absent here (installed by the bundle where it manages this dir)")
+            others += 1
+        if full:
+            add(f"skill: {root}", "WARN" if owner == "forge" else "PASS",
+                {"forge": "a copy an earlier version of this forge wrote (content hash match)",
+                 "foreign": "present (owned by the bundle or the user)"}.get(
+                    owner, "absent here (installed by the bundle where it manages this dir)"))
+    if not full:
+        for root in forge_copies:
+            add(f"skill: {root}", "WARN",
+                "a copy an earlier version of this forge wrote is still here (content hash match) — "
+                "the bundle owns backroom-consult", "backroom-forge configure")
+        if not forge_copies:
+            add("forge skill copies", "PASS",
+                f"none on disk ({others} bundle/user copies of {SKILL_NAME} left untouched)")
     return out
 
 
-def cmd_doctor(as_json: bool = False) -> int:
-    checks = doctor_checks()
+def doctor_report(full: bool = False) -> dict:
+    checks = doctor_checks(full=full)
     worst = "FAIL" if any(c["status"] == "FAIL" for c in checks) else (
         "WARN" if any(c["status"] == "WARN" for c in checks) else "PASS")
+    first = next((c for c in checks if c["status"] == "FAIL" and c.get("fix")), None) or \
+        next((c for c in checks if c["status"] == "WARN" and c.get("fix")), None)
+    return {"ok": worst != "FAIL", "version": VERSION, "verdict": worst,
+            "forge_health": "FAIL" if worst == "FAIL" else "PASS",
+            "warnings": [c["check"] for c in checks if c["status"] == "WARN"],
+            "checks": checks,
+            "next": first["fix"] if first else "backroom-forge plan \"<task>\""}
+
+
+def cmd_doctor(as_json: bool = False, full: bool = False) -> int:
+    rep = doctor_report(full=full)
     if as_json:
-        print(json.dumps({"version": VERSION, "verdict": worst, "checks": checks}, indent=2))
+        emit_json(rep)
     else:
-        for c in checks:
+        for c in rep["checks"]:
             print(f"[{c['status']}] {c['check']}: {c['detail']}")
-        print(f"doctor verdict: {worst}")
-    return 1 if worst == "FAIL" else 0
+        print(f"doctor verdict: {rep['verdict']} (forge health {rep['forge_health']})"
+              + (f" — next: {rep['next']}" if rep["verdict"] != "PASS" else ""))
+    return 1 if rep["verdict"] == "FAIL" else 0
 
 
 def _read_brief(args) -> str:
     if args.file:
         return Path(args.file).read_text(encoding="utf-8")
     if args.prompt in (None, "-"):
-        if sys.stdin is None or sys.stdin.isatty():
-            raise SystemExit("ask: give a brief, `-` / pipe it on stdin, or --file PATH")
-        return sys.stdin.read()
+        brief = "" if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
+        if not brief.strip():
+            raise UsageError("ask: no brief given (empty stdin)", cmd="ask",
+                             fix="pass the brief as an argument, pipe it on stdin, or use --file PATH",
+                             next_cmd='backroom-forge ask --file brief.txt --json')
+        return brief
     return args.prompt
 
 
@@ -4371,12 +4471,23 @@ def _plan_score(request: str, text: str) -> int:
     return total
 
 
+def public_commands(parser) -> list[str]:
+    """Subcommand names a person or agent may call (hidden internals excluded:
+    a subparser added without help= is internal, e.g. chat-serve)."""
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            return [c.dest for c in action._choices_actions]
+    return []
+
+
 def _parser_commands(parser) -> list:
     out = []
     for action in parser._actions:
         if isinstance(action, argparse._SubParsersAction):
             helps = {c.dest: c.help or "" for c in action._choices_actions}
             for name, sp in action.choices.items():
+                if name not in helps:  # hidden internal subcommand
+                    continue
                 args = [{"name": "/".join(a.option_strings) or a.dest, "help": a.help or "",
                          **({"choices": [str(c) for c in a.choices]} if a.choices else {})}
                         for a in sp._actions if not isinstance(a, argparse._HelpAction) and a.help != argparse.SUPPRESS]
@@ -4384,18 +4495,32 @@ def _parser_commands(parser) -> list:
     return out
 
 
-def cmd_capabilities(parser, name=None) -> int:
+def _closest_command(parser, word: str) -> str | None:
+    import difflib
+    hits = difflib.get_close_matches(word or "", public_commands(parser), n=1, cutoff=0.6)
+    return hits[0] if hits else None
+
+
+def cmd_capabilities(parser, name=None, full: bool = False) -> int:
     cmds = _parser_commands(parser)
     if name:
         match = [c for c in cmds if c["command"] == name]
-        print(json.dumps(match[0] if match else {"ok": False, "error": f"unknown command {name!r}",
-                                                  "next": "backroom-forge capabilities"}, indent=2))
-        return 0 if match else 2
-    print(json.dumps({"ok": True, "version": VERSION, "commands": {c["command"]: c["help"] for c in cmds},
-                      "mcp_tools": ["backroom_consult", "backroom_describe_image", "backroom_verify_caption",
-                                    "backroom_status", "backroom_stop"],
-                      "next": "backroom-forge capabilities <command> for its arguments; "
-                              "backroom-forge plan \"<request>\" to route"}, indent=2))
+        if match:
+            emit_json({"ok": True, **match[0], "next": f"backroom-forge {name} --help"})
+            return 0
+        near = _closest_command(parser, name)
+        raise UsageError(f"unknown command {name!r}", cmd="capabilities",
+                         fix=f"did you mean {near!r}?" if near else "route the request in plain words with plan",
+                         next_cmd=f"backroom-forge capabilities {near}" if near else f'backroom-forge plan "{name}"')
+    doc = {"ok": True, "version": VERSION,
+           "commands": cmds if full else {c["command"]: c["help"] for c in cmds},
+           "mcp_tools": ["backroom_consult", "backroom_describe_image", "backroom_verify_caption",
+                         "backroom_status", "backroom_stop"],
+           "next": "backroom-forge capabilities <command> for its arguments; "
+                   "backroom-forge plan \"<request>\" to route"}
+    if not full:
+        doc["full"] = "backroom-forge capabilities --full (every command with its arguments)"
+    emit_json(doc)
     return 0
 
 
@@ -4411,16 +4536,123 @@ def cmd_plan(parser, request: str) -> int:
                    "text": "image picture describe caption vision tags verify"})
     ranked = sorted(((_plan_score(request, r["text"]), i, r) for i, r in enumerate(routes)), key=lambda t: (-t[0], t[1]))
     hits = [{k: v for k, v in r.items() if k != "text"} | {"score": s} for s, _, r in ranked if s > 0][:5]
-    print(json.dumps({"ok": True, "request": request, "matches": hits,
-                      "next": hits[0]["next"] if hits else "backroom-forge doctor --json, then backroom-forge capabilities",
-                      "note": "last-resort specialist: consult it with backroom_consult only after about three of your own attempts hit a real server refusal on in-scope adult or dark work, then check what it returns"},
-                     indent=2))
+    emit_json({"ok": True, "request": request, "matches": hits,
+               "next": hits[0]["next"] if hits else "backroom-forge doctor --json, then backroom-forge capabilities",
+               "note": "last-resort specialist: consult it with backroom_consult only after about three of your own attempts hit a real server refusal on in-scope adult or dark work, then check what it returns"})
     return 0
 
 
-def main(argv=None) -> int:
-    p = argparse.ArgumentParser(prog="backroom-forge",
-                                description="Backroom-Forge — local adult-creative specialist model for AI assistants (last resort)")
+# ---- usage errors: plain argparse text for people, one JSON envelope under --json ----
+
+class UsageError(Exception):
+    """A bad command line. main() prints it as argparse usage text, or under
+    --json as {"ok": false, "error", "fix", "next"} on stdout (stderr empty),
+    exit 2 either way."""
+
+    def __init__(self, message: str, cmd: str | None = None, fix: str = "", next_cmd: str = "",
+                 parser=None):
+        super().__init__(message)
+        self.cmd, self.fix, self.next_cmd, self.parser = cmd, fix, next_cmd, parser
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):  # argparse calls this for every usage error, subparsers included
+        m = re.search(r"argument \{[^}]*\}: invalid choice: '([^']*)'", message)
+        if m:  # argparse lists hidden subcommands in its choice list; name only the public ones
+            message = f"unknown command {m.group(1)!r} (commands: {', '.join(public_commands(self))})"
+        raise UsageError(message, parser=self)
+
+
+# Commands whose human output is not JSON: under --json their stdout is
+# captured into one result envelope. mcp (stdout is JSON-RPC) and the hidden
+# page server are never wrapped.
+_WRAPPED_COMMANDS = {"install", "start", "chat", "stop", "start-vision", "stop-vision",
+                     "configure", "restore", "bundle", "test"}
+
+
+def _usage_envelope(parser, err: UsageError, argv: list) -> dict:
+    names = public_commands(parser)
+    cmd = err.cmd or next((a for a in argv if a in names), None)
+    fix, next_cmd = err.fix, err.next_cmd
+    if not next_cmd:
+        if cmd:
+            next_cmd = f"backroom-forge capabilities {cmd}"
+            fix = fix or f"see the arguments `{cmd}` takes"
+        else:
+            word = next((a for a in argv if not a.startswith("-")), "")
+            near = _closest_command(parser, word) if word else None
+            if near:
+                next_cmd, fix = f"backroom-forge capabilities {near}", fix or f"did you mean {near!r}?"
+            elif word:
+                next_cmd = f'backroom-forge plan "{word}"'
+                fix = fix or "no such command; plan routes a plain-language request to the one that fits"
+            else:
+                next_cmd, fix = "backroom-forge doctor --json", fix or "give a command, e.g. doctor"
+    return {"ok": False, "error": str(err), "fix": fix, "next": next_cmd, "exit": 2}
+
+
+def _dispatch(p, args) -> int:
+    if args.cmd == "install":
+        return cmd_install(args)
+    if args.cmd == "start":
+        # same path as a consult: wakes an idle-asleep brain, swaps a
+        # resident or loading vision server out first, adopts a loading one
+        # an explicit start is not an autostart
+        os.environ.pop("BACKROOM_NO_AUTOSTART", None)
+        log(ensure_text())
+        return 0
+    if args.cmd == "chat-serve":
+        return cmd_chat_serve(args)
+    if args.cmd == "chat":
+        return cmd_chat(args)
+    if args.cmd == "stop":
+        with GpuLock():
+            rc = stop_text_server()
+            stop_chat_server()
+            return rc
+    if args.cmd == "start-vision":
+        with GpuLock():
+            return start_vision_server()
+    if args.cmd == "stop-vision":
+        with GpuLock():
+            return stop_vision_server()
+    if args.cmd == "status":
+        return cmd_status(args.json)
+    if args.cmd == "doctor":
+        return cmd_doctor(args.json, full=args.full)
+    if args.cmd == "configure":
+        return configure_all(global_scope=getattr(args, "global_scope", False))
+    if args.cmd == "restore":
+        return restore_all()
+    if args.cmd == "bundle":
+        return cmd_bundle(args)
+    if args.cmd == "test":
+        return run_tests(quick=args.quick, vision=args.vision)
+    if args.cmd == "ask":
+        r = consult(_read_brief(args), mode=args.mode, context=args.context,
+                    temperature=args.temperature, use_preset=not args.no_preset,
+                    max_tokens=args.max_tokens)
+        if args.json:
+            emit_json(r, ensure_ascii=False)
+            return 0
+        if r["server_note"] and "already up" not in r["server_note"]:
+            print(f"[backroom: {r['server_note']}]", file=sys.stderr)
+        print(r["text"])
+        if r["refused"]:
+            print("[backroom: WARNING — response looks like a refusal]", file=sys.stderr)
+        return 0
+    if args.cmd == "mcp":
+        return mcp_serve()
+    if args.cmd == "capabilities":
+        return cmd_capabilities(p, args.name, full=args.full)
+    if args.cmd == "plan":
+        return cmd_plan(p, " ".join(args.request))
+    return 2
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = _Parser(prog="backroom-forge",
+                description="Backroom-Forge — local adult-creative specialist model for AI assistants (last resort)")
     p.add_argument("--version", action="version", version=f"backroom-forge {VERSION}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -4439,21 +4671,23 @@ def main(argv=None) -> int:
     pc = sub.add_parser("chat", help="start the text brain and open a minimal human chat page in the browser")
     pc.add_argument("--no-open", action="store_true", help="generate the page but do not open a browser (scripts/tests)")
     pc.add_argument("--no-preset", action="store_true", help="bake the page preset-off (raw model; the page toggle can still turn it on only if a preamble is baked in — it is not)")
-    sub.add_parser("chat-serve", help=argparse.SUPPRESS)  # internal: detached page server, spawned by `chat`
+    sub.add_parser("chat-serve")  # internal, no help= so it stays out of --help: detached page server spawned by `chat`
     sub.add_parser("stop", help="stop the text brain and free VRAM")
     sub.add_parser("start-vision", help="start the Hermes-Vision-Forge server (127.0.0.1:8080)")
     sub.add_parser("stop-vision", help="stop the vision server")
-    ps = sub.add_parser("status", help="servers, model, preset, VRAM, per-app registration")
-    ps.add_argument("--json", action="store_true")
-    pd = sub.add_parser("doctor", help="self-check everything a consult depends on (exit 1 on FAIL)")
+    ps = sub.add_parser("status", help="servers, model, preset, VRAM, registration scope")
+    ps.add_argument("--json", action="store_true", help="full detail incl. every app config")
+    pd = sub.add_parser("doctor", help="self-check: forge health vs what this PC lacks (exit 1 only on a forge FAIL)")
     pd.add_argument("--json", action="store_true")
+    pd.add_argument("--full", action="store_true", help="one row per app config and skill dir")
     pcfg = sub.add_parser("configure", help="write the on-demand entry (no machine-wide MCP by default)")
     pcfg.add_argument("--global", dest="global_scope", action="store_true",
                       help="register the MCP server machine-wide in every app config instead")
     sub.add_parser("restore", help="unregister everywhere (machine-wide, on-demand entry, skill; backups kept)")
     sub.add_parser("mcp", help="the stdio MCP server the apps launch")
-    pcap = sub.add_parser("capabilities", help="every command and its arguments as JSON (generated from this parser)")
+    pcap = sub.add_parser("capabilities", help="commands as JSON, brief by default (generated from this parser)")
     pcap.add_argument("name", nargs="?", default=None, help="one command: its arguments")
+    pcap.add_argument("--full", action="store_true", help="every command with its arguments")
     pcap.add_argument("--json", action="store_true", help="accepted; output is always JSON")
     ppl = sub.add_parser("plan", help="route a plain-language request to the command or MCP tool that fits (JSON)")
     ppl.add_argument("request", nargs="+", help="what you want, in plain words")
@@ -4464,7 +4698,7 @@ def main(argv=None) -> int:
     pb.add_argument("--no-model", action="store_true", help="exclude the model GGUF + llama.cpp zip (GitHub-release shape)")
     pb.add_argument("--list", dest="list_only", action="store_true", help="list bundle entries without writing the zip")
 
-    pt = sub.add_parser("test", help="live probe suite")
+    pt = sub.add_parser("test", help="live probe suite (loads the model on the GPU)")
     pt.add_argument("--quick", action="store_true", help="skip the drafting probe")
     pt.add_argument("--vision", action="store_true", help="also probe the vision path (swaps GPU)")
 
@@ -4479,72 +4713,51 @@ def main(argv=None) -> int:
     pa.add_argument("--no-preset", action="store_true", help="run without the bundled WooJuice-derived preset preamble/bias")
     pa.add_argument("--json", action="store_true", help="print the full result object as JSON")
 
-    args = p.parse_args(argv)
+    # --json on every command: action commands answer with one result envelope
+    for name, sp in sub.choices.items():
+        if "--json" not in sp._option_string_actions:
+            sp.add_argument("--json", action="store_true",
+                            help=argparse.SUPPRESS if name in ("mcp", "chat-serve")
+                            else "one JSON result envelope on stdout (human output captured into it)")
+    sub.metavar = "{" + ",".join(public_commands(p)) + "}"
+    return p
+
+
+def main(argv=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    as_json = "--json" in argv
+    p = build_parser()
     try:
-        if args.cmd == "install":
-            return cmd_install(args)
-        if args.cmd == "start":
-            # same path as a consult: wakes an idle-asleep brain, swaps a
-            # resident or loading vision server out first, adopts a loading one
-            # an explicit start is not an autostart
-            os.environ.pop("BACKROOM_NO_AUTOSTART", None)
-            log(ensure_text())
-            return 0
-        if args.cmd == "chat-serve":
-            return cmd_chat_serve(args)
-        if args.cmd == "chat":
-            return cmd_chat(args)
-        if args.cmd == "stop":
-            with GpuLock():
-                rc = stop_text_server()
-                stop_chat_server()
-                return rc
-        if args.cmd == "start-vision":
-            with GpuLock():
-                return start_vision_server()
-        if args.cmd == "stop-vision":
-            with GpuLock():
-                return stop_vision_server()
-        if args.cmd == "status":
-            return cmd_status(args.json)
-        if args.cmd == "doctor":
-            return cmd_doctor(args.json)
-        if args.cmd == "configure":
-            return configure_all(global_scope=getattr(args, "global_scope", False))
-        if args.cmd == "restore":
-            return restore_all()
-        if args.cmd == "bundle":
-            return cmd_bundle(args)
-        if args.cmd == "test":
-            return run_tests(quick=args.quick, vision=args.vision)
-        if args.cmd == "ask":
-            r = consult(_read_brief(args), mode=args.mode, context=args.context,
-                        temperature=args.temperature, use_preset=not args.no_preset,
-                        max_tokens=args.max_tokens)
-            if args.json:
-                print(json.dumps(r, indent=2, ensure_ascii=False))
-                return 0
-            if r["server_note"] and "already up" not in r["server_note"]:
-                print(f"[backroom: {r['server_note']}]", file=sys.stderr)
-            print(r["text"])
-            if r["refused"]:
-                print("[backroom: WARNING — response looks like a refusal]", file=sys.stderr)
-            return 0
-        if args.cmd == "mcp":
-            return mcp_serve()
-        if args.cmd == "capabilities":
-            return cmd_capabilities(p, args.name)
-        if args.cmd == "plan":
-            return cmd_plan(p, " ".join(args.request))
+        args = p.parse_args(argv)
+        as_json = as_json or bool(getattr(args, "json", False))
+        if as_json and args.cmd in _WRAPPED_COMMANDS:
+            import contextlib
+            import io
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = _dispatch(p, args)
+            emit_json({"ok": rc == 0, "command": args.cmd, "exit": rc,
+                       "output": buf.getvalue().splitlines()[-200:],
+                       "next": "backroom-forge doctor --json"})
+            return rc
+        return _dispatch(p, args)
+    except UsageError as e:
+        if as_json:
+            emit_json(_usage_envelope(p, e, argv))
+        else:
+            (e.parser or p).print_usage(sys.stderr)
+            print(f"{(e.parser or p).prog}: error: {e}" + (f" ({e.fix})" if e.fix else ""), file=sys.stderr)
+        return 2
     except KeyboardInterrupt:
         return 130
-    except (RuntimeError, ValueError) as e:
-        log(f"ERROR: {e}")
+    except (RuntimeError, ValueError, OSError, http.client.HTTPException) as e:
+        # network/server/file errors: one line, no traceback
+        msg = str(e) if isinstance(e, (RuntimeError, ValueError)) else f"{type(e).__name__}: {e}"
+        log(f"ERROR: {msg}")
+        if as_json:
+            emit_json({"ok": False, "error": msg, "fix": "read the error, then run doctor for the named fix",
+                       "next": "backroom-forge doctor --json", "exit": 1})
         return 1
-    except (OSError, http.client.HTTPException) as e:  # network/server/file errors: one line, no traceback
-        log(f"ERROR: {type(e).__name__}: {e}")
-        return 1
-    return 2
 
 
 if __name__ == "__main__":

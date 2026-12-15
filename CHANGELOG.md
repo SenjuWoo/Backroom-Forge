@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.6.0 — 2026-12-15
+
+The agent contract is now true and tested, and doctor keeps forge health apart
+from what the PC lacks.
+
+- **AGENTS.md rewritten as the one home of the agent contract** (entry
+  commands, CLI contract, the five real MCP tools, do-not-touch list, release
+  path). The old file named MCP tools and a test file that never existed.
+  `CLAUDE.md` is the single line `@AGENTS.md`; both ship in the release zip.
+- **`--json` on every command.** Action commands (`install`, `start`, `stop`,
+  `configure`, `restore`, `bundle`, `test`, `chat`, `start-vision`,
+  `stop-vision`) answer with one envelope `{ok, command, exit, output, next}`.
+  A usage error under `--json` is one envelope `{ok:false, error, fix, next}`
+  on stdout with stderr empty and exit 2; `next` names the subcommand
+  (a near-miss such as `doctr` points at `capabilities doctor`). `ask` with
+  no brief is a usage error (exit 2). JSON is compact when stdout is piped.
+- **Doctor: forge health vs this PC.** Missing weights are one named WARN
+  carrying the exact restore command (`backroom-forge install --no-configure
+  --source <recorded source>`), not a FAIL; exit 1 is reserved for forge
+  defects. A stopped text server is the on-demand resting state (PASS). The
+  JSON adds `forge_health`, `warnings` and `next`. The 16 healthy per-app rows
+  and the 12 per-skill-dir rows fold into one line each (`--full` lists them);
+  a surviving forge-owned skill copy, found by content hash, is still its own
+  WARN. Default doctor text dropped from 3.9 KB to about 1.2 KB.
+- **Vision detection names the real state**: Hermes-Vision-Forge absent, or
+  installed but its recorded model is gone (named, with its own doctor as the
+  fix), or ok. Another gguf is still never guessed in place of the recorded
+  one. `start-vision` raises the same precise text.
+- **`status`** prints one `machine-wide:` line under the on-demand default
+  instead of 16 `NOT registered` lines (`--json` keeps every app), and a
+  `weights:` restore line when the recorded model is missing.
+- **The hidden `chat-serve` subcommand** no longer shows as `==SUPPRESS==` in
+  `--help`, `capabilities` or usage errors. `capabilities --full` lists every
+  command with its arguments; the default stays brief.
+- `uabs-companion.json` doctor entry runs `doctor --json` (was `status`, which
+  exits 0 even with the model missing).
+- Docs: README and MODEL-NOTES describe the 27B default on 15 GB+ cards (14B
+  below), the local chat page, and drop the removed `skills/` link; the 27B
+  source label says ~14.3 GB at 16k ctx. Hero, flow and status images are
+  re-rendered from sources kept in `docs/presentation/src/`. VALIDATION.md (a
+  0.2.3 audit nothing referenced) is removed; git history keeps it.
+- Tests: agent-contract checks (every command takes `--json`, envelopes,
+  byte ceilings under 8 KB, AGENTS.md claims), doctor/vision states, a
+  public-text guard over tracked files, and a release-zip check that every
+  file README and AGENTS.md name ships.
+- CI: github/codeql-action bumped to 8195958 (v4), from Dependabot.
+
 ## 0.5.1 — 2026-12-13
 
 The `backroom-consult` routing skill belongs to the bundle. The forge no longer
