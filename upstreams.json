@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "owner": "backroom-forge",
+  "upstreams": [
+    {
+      "id": "llama-cpp",
+      "kind": "github-release",
+      "source": "ggml-org/llama.cpp",
+      "tested": "b13056",
+      "adopt": "backroom.py",
+      "note": "LLAMA_TAG, LLAMA_ZIP_SHA256 and LLAMA_ZIP_SIZE pin the Windows Vulkan build; bump all together. Build tags are bNNNN; releases/latest points at the separate v-tagged line (v1.2.0), so compare against the newest b-tag."
+    },
+    {
+      "id": "model-heretic36",
+      "kind": "manual",
+      "source": "https://huggingface.co/Youssofal/Qwen3.6-27B-Abliterated-Heretic-Uncensored-GGUF",
+      "tested": "Qwen3.6-27B-Abliterated-Heretic-Uncensored-Q3_K_M.gguf",
+      "adopt": "backroom.py",
+      "note": "SOURCES['heretic36'] pins the file name, size and SHA-256 (default brain on 15 GB+ cards)."
+    },
+    {
+      "id": "model-heretic-14b",
+      "kind": "manual",
+      "source": "https://huggingface.co/RootMonsteR/Qwen3-14B-Abliterated-GGUF",
+      "tested": "qwen3-14b-abliterated-Q5_K_M.gguf",
+      "adopt": "backroom.py",
+      "note": "SOURCES['heretic'] pins Q5_K_M and Q4_K_M by size and SHA-256 (default brain below 15 GB)."
+    },
+    {
+      "id": "model-huihui-14b",
+      "kind": "manual",
+      "source": "https://huggingface.co/bartowski/huihui-ai_Qwen3-14B-abliterated-GGUF",
+      "tested": "huihui-ai_Qwen3-14B-abliterated-Q5_K_M.gguf",
+      "adopt": "backroom.py",
+      "note": "SOURCES['huihui'] pins Q6_K, Q5_K_M and Q4_K_M by size and SHA-256 (alternate brain)."
+    },
+    {
+      "id": "hermes-vision-forge",
+      "kind": "git-clone",
+      "source": "https://github.com/SenjuWoo/Hermes-Vision-Forge",
+      "path": "../Hermes-Vision-Forge",
+      "path_env": "BACKROOM_VISION_ROOT",
+      "adopt": "README.md",
+      "note": "Sibling forge launched for vision (hermes_vision.py start/stop); this tree states no tested version."
+    },
+    {
+      "id": "duckduckgo-lite",
+      "kind": "manual",
+      "source": "https://lite.duckduckgo.com/lite/",
+      "tested": "unpinned",
+      "adopt": "backroom.py",
+      "note": "HTML scrape of a web API used by web_search; layout changes would break it."
+    }
+  ]
+}
