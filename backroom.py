@@ -71,7 +71,7 @@ RUNTIME_DIR = ROOT / ".runtime"
 LOGS_DIR = ROOT / "logs"
 TESTS_OUT = ROOT / "tests_out"
 
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 PORT = 8081
 DEFAULT_BASE_URL = f"http://127.0.0.1:{PORT}/v1"
 BASE_URL = os.environ.get("BACKROOM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
@@ -87,11 +87,16 @@ VISION_ALIAS = "hermes-vision-specialist"
 # API and always connects. Detached tiny server, see ensure_chat_server().
 CHAT_PORT_DEFAULT = 8082
 
-LLAMA_TAG = "b13056"  # same pin proven on the maintainer rig by Hermes-Vision-Forge
+# llama.cpp v1.2.0 = build b13368 (the build named by the v1.2.0 release's
+# nightly-tag.txt); its Windows Vulkan zip is published under the b-tag.
+LLAMA_TAG = "b13368"
 LLAMA_ZIP_NAME = f"llama-{LLAMA_TAG}-bin-win-vulkan-x64.zip"
 LLAMA_ZIP_URL = f"https://github.com/ggml-org/llama.cpp/releases/download/{LLAMA_TAG}/{LLAMA_ZIP_NAME}"
-LLAMA_ZIP_SHA256 = "c969971b327c8d7b64f28a7d685fda22a94edaeb67e2710d5ff70937adcb20c5"  # GitHub asset digest
-LLAMA_ZIP_SIZE = 38717198
+LLAMA_ZIP_SHA256 = "77549767d85ad0fa04d8c5823394baad7b24ee032e2f444b065c65d51e125a07"  # GitHub asset digest
+LLAMA_ZIP_SIZE = 30696248
+# Written into the extracted runtime so a pin bump replaces an older runtime
+# instead of reusing it (a runtime without the marker predates 0.6.1).
+LLAMA_TAG_MARKER = ".llama-tag"
 
 RECORD_PATH = RUNTIME_DIR / "install.json"
 SERVER_STATE_PATH = RUNTIME_DIR / "server.json"
@@ -758,7 +763,8 @@ def server_loading(base_url: str) -> bool:
 
 
 def server_state(base_url: str = BASE_URL, timeout: float = 3) -> str:
-    """'up', 'asleep', 'loading' or 'down', read-only. Measured on b13056:
+    """'up', 'asleep', 'loading' or 'down', read-only. Measured on b13056
+    (/props and /health re-measured on b13368):
     /props and /health leave an idle-asleep server asleep, while /models and
     /slots start the multi-GB reload, so they are asked last."""
     if is_local_managed(base_url):
@@ -1012,6 +1018,18 @@ def find_llama_server() -> Path | None:
     return hits[0] if hits else None
 
 
+def runtime_tag(exe: Path | None = None) -> str | None:
+    """llama.cpp build the extracted runtime was installed from (the marker
+    ensure_runtime writes), or None when absent or unrecorded."""
+    exe = exe or find_llama_server()
+    if not exe:
+        return None
+    try:
+        return (Path(exe).parent / LLAMA_TAG_MARKER).read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
 def _log_tail(log_name: str, n: int = 3000) -> str:
     p = LOGS_DIR / log_name
     try:
@@ -1110,6 +1128,8 @@ def start_text_server(on_wait=None) -> int:
     exe = find_llama_server()
     if not exe:
         raise RuntimeError("llama.cpp runtime missing — run: python backroom.py install")
+    if runtime_tag(exe) != LLAMA_TAG:
+        exe = ensure_runtime()  # an older pin's runtime: replace it before this start
     model_file = rec.get("model_file")
     if not model_file or not (MODELS_DIR / model_file).exists():
         raise RuntimeError("model file missing — run: python backroom.py install")
@@ -2766,12 +2786,16 @@ def verify_model(source: str, filename: str, path: Path, cache: dict | None = No
 
 
 def ensure_runtime() -> Path:
-    """Pinned llama.cpp: reuse an extracted runtime, else a present (bundled)
-    zip, else download — always SHA-256-checked before extraction."""
+    """Pinned llama.cpp: reuse an extracted runtime of the pinned build, else a
+    present (bundled) zip, else download — always SHA-256-checked before
+    extraction. A runtime from another (or an unrecorded) build is replaced."""
     exe = find_llama_server()
     if exe:
-        log(f"llama.cpp runtime present: {exe}")
-        return exe
+        have = runtime_tag(exe)
+        if have == LLAMA_TAG:
+            log(f"llama.cpp runtime present: {exe} ({LLAMA_TAG})")
+            return exe
+        log(f"llama.cpp runtime is {have or 'an unrecorded build'}, the pin is {LLAMA_TAG} — replacing it")
     zip_path = RUNTIME_DIR / f"llama-{LLAMA_TAG}.zip"
     if not (zip_path.is_file() and zip_path.stat().st_size == LLAMA_ZIP_SIZE):
         download_file(LLAMA_ZIP_URL, zip_path, LLAMA_ZIP_SIZE)
@@ -2786,12 +2810,21 @@ def ensure_runtime() -> Path:
     shutil.rmtree(tmp, ignore_errors=True)
     with zipfile.ZipFile(zip_path) as zf:
         zf.extractall(tmp)
+    (tmp / LLAMA_TAG_MARKER).write_text(LLAMA_TAG + "\n", encoding="utf-8")
     shutil.rmtree(dest, ignore_errors=True)
-    tmp.replace(dest)
+    try:
+        tmp.replace(dest)
+    except OSError as e:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise RuntimeError(f"could not replace {dest} ({e}) — a llama-server started from it is "
+                           "probably still running: run backroom-forge stop, then retry") from e
+    for old in RUNTIME_DIR.glob("llama-b*.zip"):
+        if old != zip_path:
+            old.unlink(missing_ok=True)  # an older pin's zip; the current one is kept for bundles
     exe = find_llama_server()
     if not exe:
         raise RuntimeError(f"llama-server.exe not found after extracting {zip_path.name}")
-    log(f"llama.cpp runtime ready: {exe}")
+    log(f"llama.cpp runtime ready: {exe} ({LLAMA_TAG})")
     return exe
 
 
@@ -3762,7 +3795,7 @@ BUNDLE_FILES = [
 ]
 BUNDLE_DIRS = ["presets", "docs", ".github", "tests"]
 _BUNDLE_SKIP_NAMES = {"__pycache__", "BUNDLE-PROMPT.md", "STATE.md", "PLAN.md",
-                      "WORKSPACE_OWNERSHIP.md", SKILL_MARKER}
+                      "WORKSPACE_OWNERSHIP.md", "upstreams.json", SKILL_MARKER}
 
 
 def bundle_entries(root: Path = ROOT, include_model: bool = True,
@@ -4326,8 +4359,14 @@ def doctor_checks(full: bool = False) -> list[dict]:
     add("python", "PASS" if sys.version_info >= (3, 10) else "FAIL", sys.version.split()[0])
     rec = load_record()
     exe = find_llama_server()
-    add("llama.cpp runtime", "PASS" if exe else "FAIL", str(exe) if exe else "missing — run install",
-        None if exe else "backroom-forge install")
+    if not exe:
+        add("llama.cpp runtime", "FAIL", "missing — run install", "backroom-forge install")
+    elif runtime_tag(exe) == LLAMA_TAG:
+        add("llama.cpp runtime", "PASS", f"{exe} ({LLAMA_TAG})")
+    else:
+        add("llama.cpp runtime", "WARN",
+            f"{exe} is {runtime_tag(exe) or 'an unrecorded build'}, the pin is {LLAMA_TAG} — "
+            "the next start or install replaces it (SHA-256-checked)", "backroom-forge start")
     mf = rec.get("model_file")
     if not mf:
         add("model", "WARN", "not installed — no weights downloaded yet", "backroom-forge install")

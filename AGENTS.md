@@ -63,7 +63,11 @@ ships none and only removes copies its own older versions wrote.
 - Loopback calls bypass HTTP(S)_PROXY on purpose.
 - `status`/`doctor` probe `/props` and `/health` only; `/slots` and `/models`
   wake an asleep brain.
-- llama.cpp is pinned at b13056 together with Hermes-Vision-Forge.
+- llama.cpp is pinned at b13368 (= release v1.2.0, per its `nightly-tag.txt`).
+  This forge extracts its own runtime, so the pin is decided here;
+  Hermes-Vision-Forge keeps its own. A bump changes `LLAMA_TAG`,
+  `LLAMA_ZIP_SHA256` and `LLAMA_ZIP_SIZE` together and `tested` in
+  `upstreams.json`; the next start or install replaces the older runtime.
 - The download names and hashes in `SOURCES` and `tests/fixtures/` are machine
   strings that recognise old forge files.
 
@@ -85,4 +89,5 @@ ships none and only removes copies its own older versions wrote.
 5. Keep the newest release zip plus one rollback.
 
 Maintainer-local records (not shipped): STATE.md (map, dead ends, next
-action), PLAN.md (open rows). Shipped: QUALITY.md, CHANGELOG.md.
+action), PLAN.md (open rows), upstreams.json (dependencies for the bundle's
+update watch). Shipped: QUALITY.md, CHANGELOG.md.

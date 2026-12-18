@@ -25,7 +25,7 @@
 - `logs/backroom.log` records forge events and MCP tool calls (tool name,
   outcome, duration) — never prompt or image content.
 - Downloads at install: the model GGUF from Hugging Face and the pinned
-  llama.cpp b13056 Vulkan zip from ggml-org releases. Both are checked
+  llama.cpp b13368 (v1.2.0) Vulkan zip from ggml-org releases. Both are checked
   against SHA-256 values pinned in `backroom.py` (plus GGUF magic and exact
   size) before use, so a bundled offline install verifies without network.
   No telemetry, no other network calls. Downloads honour `HTTP(S)_PROXY`;

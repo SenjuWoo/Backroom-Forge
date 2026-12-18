@@ -1255,13 +1255,14 @@ agent_contract()
 # --- 0.6.0: doctor separates forge health from what the PC lacks ---------------
 def doctor_health():
     saved = (backroom.load_record, backroom.MODELS_DIR, backroom.registrations, backroom.skill_targets,
-             backroom.park_store_path, backroom.find_llama_server, backroom.gpu_free_gb)
+             backroom.park_store_path, backroom.find_llama_server, backroom.gpu_free_gb, backroom.runtime_tag)
     saved_env = os.environ.get("BACKROOM_VISION_ROOT")
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
         (td / "models").mkdir()
         hv = td / "hvf"
         try:
+            backroom.runtime_tag = lambda exe=None: backroom.LLAMA_TAG
             backroom.load_record = lambda: {"source": "heretic36", "model_file": "gone.gguf", "ctx_size": 16384}
             backroom.MODELS_DIR = td / "models"
             backroom.registrations = lambda: [{"app": "A", "path": "p", "state": "NOT registered"},
@@ -1285,6 +1286,15 @@ def doctor_health():
                   and "model weights" in rep["warnings"] and rep["next"] == w["fix"])
             check("doctor: text server down is the on-demand resting state, not a warning",
                   next(c for c in rep["checks"] if c["check"] == "text server")["status"] == "PASS")
+            rt = next(c for c in rep["checks"] if c["check"] == "llama.cpp runtime")
+            check("doctor: runtime of the pinned build is PASS and names the build",
+                  rt["status"] == "PASS" and backroom.LLAMA_TAG in rt["detail"])
+            backroom.runtime_tag = lambda exe=None: "b13056"
+            rt = next(c for c in backroom.doctor_report()["checks"] if c["check"] == "llama.cpp runtime")
+            check("doctor: runtime of an older pin is a WARN naming both builds, not a FAIL",
+                  rt["status"] == "WARN" and "b13056" in rt["detail"] and backroom.LLAMA_TAG in rt["detail"]
+                  and rt.get("fix"))
+            backroom.runtime_tag = lambda exe=None: backroom.LLAMA_TAG
             names = [c["check"] for c in rep["checks"]]
             check("doctor: healthy per-app/per-skill rows fold into one line each by default",
                   "machine-wide registration" in names and "forge skill copies" in names
@@ -1325,7 +1335,7 @@ def doctor_health():
             check("vision: recorded model present -> ok", backroom.vision_state()[0] == "ok")
         finally:
             (backroom.load_record, backroom.MODELS_DIR, backroom.registrations, backroom.skill_targets,
-             backroom.park_store_path, backroom.find_llama_server, backroom.gpu_free_gb) = saved
+             backroom.park_store_path, backroom.find_llama_server, backroom.gpu_free_gb, backroom.runtime_tag) = saved
             if saved_env is None:
                 os.environ.pop("BACKROOM_VISION_ROOT", None)
             else:
@@ -1333,6 +1343,41 @@ def doctor_health():
 
 
 doctor_health()
+
+
+# --- 0.6.1: a pin bump replaces an older extracted runtime ----------------------
+def runtime_refresh():
+    import hashlib
+    import zipfile as _zf
+    saved = (backroom.RUNTIME_DIR, backroom.LLAMA_ZIP_SIZE, backroom.LLAMA_ZIP_SHA256, backroom.download_file)
+    with tempfile.TemporaryDirectory() as td:
+        rt = Path(td) / ".runtime"
+        (rt / "llama").mkdir(parents=True)
+        (rt / "llama" / "llama-server.exe").write_bytes(b"old build")  # pre-marker runtime
+        (rt / "llama-b13056.zip").write_bytes(b"old zip")
+        new_zip = rt / f"llama-{backroom.LLAMA_TAG}.zip"
+        with _zf.ZipFile(new_zip, "w") as zf:
+            zf.writestr("llama-server.exe", b"new build")
+        data = new_zip.read_bytes()
+        try:
+            backroom.RUNTIME_DIR = rt
+            backroom.LLAMA_ZIP_SIZE = len(data)
+            backroom.LLAMA_ZIP_SHA256 = hashlib.sha256(data).hexdigest()
+            backroom.download_file = lambda *a, **k: (_ for _ in ()).throw(AssertionError("no download"))
+            check("runtime: an unmarked runtime is not the pinned build", backroom.runtime_tag() is None)
+            exe = backroom.ensure_runtime()
+            check("runtime: an older runtime is replaced from the pinned zip and marked",
+                  exe.read_bytes() == b"new build" and backroom.runtime_tag(exe) == backroom.LLAMA_TAG)
+            check("runtime: the older pin's zip is removed, the current one kept",
+                  not (rt / "llama-b13056.zip").exists() and new_zip.exists())
+            (rt / "llama" / "llama-server.exe").write_bytes(b"in use")
+            check("runtime: a marked runtime of the pin is reused as is",
+                  backroom.ensure_runtime().read_bytes() == b"in use")
+        finally:
+            (backroom.RUNTIME_DIR, backroom.LLAMA_ZIP_SIZE, backroom.LLAMA_ZIP_SHA256, backroom.download_file) = saved
+
+
+runtime_refresh()
 
 
 # --- 0.6.0: public tracked text names only the public handle -------------------

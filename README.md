@@ -84,7 +84,7 @@ that never need it. The wiring is reversible with one `restore` command.
 
 Prefer git? `git clone https://github.com/SenjuWoo/Backroom-Forge` and
 run the same installer from the clone. First install downloads the model
-(~13.3 GB for the 27B, 9–10.5 GB for the 14B) and llama.cpp (37 MB); later
+(~13.3 GB for the 27B, 9–10.5 GB for the 14B) and llama.cpp (31 MB); later
 runs resume or verify what is already there.
 
 By default the installer writes one on-demand entry

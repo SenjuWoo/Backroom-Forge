@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.6.1 — 2026-12-17
+
+llama.cpp moves to the stable v1.2.0 line, and a pin bump now reaches
+existing installs.
+
+- **llama.cpp b13056 -> b13368 (= release v1.2.0)**, Windows Vulkan x64 zip
+  (30,696,248 B, SHA-256 pinned from the GitHub asset digest). The forge
+  tracks llama.cpp's stable v-releases; each names its build in its
+  `nightly-tag.txt` asset. Checked on the maintainer rig with the forge's own
+  start path and spawn flags (`--load-mode none`, `--flash-attn on`, q8_0 KV,
+  `--sleep-idle-seconds`): load, consult, idle sleep, `/props` and `/health`
+  leaving the asleep server asleep, wake on the next consult, stop.
+- **A pin bump replaces the older runtime.** The extracted runtime now records
+  its build (`.runtime/llama/.llama-tag`); `install` and the next text-server
+  start replace a runtime of another or an unrecorded build from the
+  SHA-checked pinned zip, then drop the older pin's zip. Before, an existing
+  `.runtime/llama` was reused whatever its build, so a new pin never reached
+  an installed forge. `doctor` names the runtime build and reports an older
+  one as a WARN with its fix.
+- `upstreams.json` declares llama.cpp against the v-line, so the bundle's
+  update watch can compare it.
+
 ## 0.6.0 — 2026-12-15
 
 The agent contract is now true and tested, and doctor keeps forge health apart

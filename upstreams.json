@@ -6,9 +6,9 @@
       "id": "llama-cpp",
       "kind": "github-release",
       "source": "ggml-org/llama.cpp",
-      "tested": "b13056",
+      "tested": "v1.2.0",
       "adopt": "backroom.py",
-      "note": "LLAMA_TAG, LLAMA_ZIP_SHA256 and LLAMA_ZIP_SIZE pin the Windows Vulkan build; bump all together. Build tags are bNNNN; releases/latest points at the separate v-tagged line (v1.2.0), so compare against the newest b-tag."
+      "note": "Tracks the stable v-line (releases/latest). Each v release names its build in the nightly-tag.txt asset (v1.2.0 = b13368); LLAMA_TAG is that b-tag, whose release carries the Windows Vulkan zip. LLAMA_TAG, LLAMA_ZIP_SHA256 and LLAMA_ZIP_SIZE change together; the next start or install replaces an older runtime."
     },
     {
       "id": "model-heretic36",

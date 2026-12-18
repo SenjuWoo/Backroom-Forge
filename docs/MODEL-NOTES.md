@@ -73,7 +73,8 @@ Runtime behaviour that keeps it comfortable:
   (default 900, llama-server `--sleep-idle-seconds`); the process and port
   stay up and the next request reloads the weights. Measured: 12984 MiB ->
   2833 MiB used after the idle window, and the waking request reloaded from
-  the HDD in 212 s. Which endpoints wake it (b13056, measured 0.2.1):
+  the HDD in 212 s. Which endpoints wake it (b13056, measured 0.2.1;
+  `/props` and `/health` re-measured on b13368 in 0.6.1):
   `/props` (reports `is_sleeping`) and `/health` leave it asleep; `/slots`
   and `/v1/models` start the reload (VRAM 4.0 -> 13.6 GB; `/v1/models`
   answered only after the 134 s reload). `status`, `doctor` and the
