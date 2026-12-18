@@ -4,10 +4,10 @@ How good the current version really is, scored from evidence. "Done" means the
 tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
-Version: 0.6.1
-Commit: 73c8ee55083f7772ded67206242ee94fec7aed93 (tag v0.6.1)
-Date: 2026-12-17
-Assessor: maintainer session (offline gate, install dry-runs, the new llama.cpp runtime refreshed on this rig through the forge's own code and run live through its start/consult/sleep/stop path with a small Qwen3 test model, doctor through the installed shim); the 0.6.0 assessment stands for everything 0.6.1 does not touch
+Version: 0.6.2
+Commit: 11c035521bd6
+Date: 2026-12-18
+Assessor: maintainer session (offline gate, install dry-runs, the new llama.cpp runtime refreshed on this rig through the forge's own code and run live through its start/consult/sleep/stop path with a small Qwen3 test model, doctor through the installed shim); the 0.6.0 assessment stands for everything 0.6.1 does not touch; 0.6.2 changes only the shipped AGENTS.md (learning loop), no code: on 11c0355 `python tests/check_units.py` 248 passed and `install --dry-run` exit 0, so the 0.6.1 scores stand
 Verdict: usable-with-gaps
 Bar: Hermes-Vision-Forge (sibling forge, same house standard) for install/robustness/presentation; frontier models themselves for raw writing quality
 
