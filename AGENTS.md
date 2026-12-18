@@ -71,6 +71,16 @@ ships none and only removes copies its own older versions wrote.
 - The download names and hashes in `SOURCES` and `tests/fixtures/` are machine
   strings that recognise old forge files.
 
+## Learning loop
+
+Before working, read `lesson-inbox/` and judge each lesson on its merits:
+reproduce a defect with a test and fix it, apply anything else that holds,
+then close it with `lesson.py done <file> --into <where>` (or `--into
+"rejected: <reason>"`). Anything you learn about another owner's tool, forge
+or skill that the next agent should not have to rediscover goes to that owner
+with the bundle's `lesson.py drop <owner>`; a defect is one case, not the
+scope.
+
 ## Release (the one documented path)
 
 1. Bump `VERSION` and `VERSION` in `backroom.py`, add the CHANGELOG entry

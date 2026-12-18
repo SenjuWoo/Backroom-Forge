@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.2 — 2026-12-18
+
+Agent contract only; no code change.
+
+- **Learning loop** in `AGENTS.md` (shipped in the release zip): before
+  working, read `lesson-inbox/` and judge each lesson on its merits
+  (reproduce a defect with a test and fix it, apply anything else that
+  holds, close it with `lesson.py done`, or reject it with a reason).
+  Anything learned about another owner's tool, forge or skill that the next
+  agent should not have to rediscover goes to that owner with the bundle's
+  `lesson.py drop <owner>`; a defect is one case, not the scope.
+
 ## 0.6.1 — 2026-12-17
 
 llama.cpp moves to the stable v1.2.0 line, and a pin bump now reaches
