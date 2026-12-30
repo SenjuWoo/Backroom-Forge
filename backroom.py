@@ -71,7 +71,7 @@ RUNTIME_DIR = ROOT / ".runtime"
 LOGS_DIR = ROOT / "logs"
 TESTS_OUT = ROOT / "tests_out"
 
-VERSION = "0.6.2"
+VERSION = "0.6.3"
 PORT = 8081
 DEFAULT_BASE_URL = f"http://127.0.0.1:{PORT}/v1"
 BASE_URL = os.environ.get("BACKROOM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
@@ -501,6 +501,14 @@ def load_mode() -> str:
     return m if m in LOAD_MODES else "none"
 
 
+def gpu_layer_args() -> list[str]:
+    """No -ngl by default: llama-server's --fit (on unless switched off) puts on
+    the GPU what fits and offloads the rest, where forcing every layer overflows
+    a 16 GB card. BACKROOM_GPU_LAYERS forces a count."""
+    n = os.environ.get("BACKROOM_GPU_LAYERS", "").strip()
+    return ["-ngl", n] if n.isdigit() else []
+
+
 def build_text_args(model_path, ctx_size: int, sleep_idle: int | None = None) -> list[str]:
     """Proven spawn config: llama-server defaults (4 slots, unified KV) already
     give a single MCP caller the full context; q8_0 KV halves cache cost for
@@ -509,7 +517,7 @@ def build_text_args(model_path, ctx_size: int, sleep_idle: int | None = None) ->
     on the next request, so a parked brain does not hold 12 GB forever."""
     args = ["-m", str(model_path), "-c", str(ctx_size),
             "--host", "127.0.0.1", "--port", str(PORT),
-            "--alias", MODEL_ALIAS, "-ngl", "999", "--flash-attn", "on",
+            "--alias", MODEL_ALIAS, *gpu_layer_args(), "--flash-attn", "on",
             "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",
             "--load-mode", load_mode()]
     idle = sleep_idle_seconds() if sleep_idle is None else sleep_idle
@@ -557,7 +565,7 @@ def build_vision_args(main_path, mmproj_path, ctx_size: int, rec: dict | None = 
     cache = str(rec.get("cache_type", "q8_0"))
     args = ["-m", str(main_path), "-c", str(ctx_size),
             "--host", "127.0.0.1", "--port", str(VISION_PORT),
-            "--alias", VISION_ALIAS, "-ngl", "999", "--flash-attn", "on",
+            "--alias", VISION_ALIAS, *gpu_layer_args(), "--flash-attn", "on",
             "--cache-type-k", cache, "--cache-type-v", cache]
     for key, flag in (("image_max_tokens", "--image-max-tokens"), ("image_min_tokens", "--image-min-tokens")):
         if rec.get(key):
@@ -4573,7 +4581,12 @@ def cmd_plan(parser, request: str) -> int:
     routes.append({"id": "mcp:backroom_describe_image", "help": "uncensored image description / caption cross-check",
                    "next": "call backroom_describe_image or backroom_verify_caption from the MCP host",
                    "text": "image picture describe caption vision tags verify"})
-    ranked = sorted(((_plan_score(request, r["text"]), i, r) for i, r in enumerate(routes)), key=lambda t: (-t[0], t[1]))
+    for r in routes:
+        if r["id"] == "status":
+            r["text"] += " running alive loaded"
+    # A tie goes to a command that only reads: a question must not answer with an installer.
+    ranked = sorted(((_plan_score(request, r["text"]), i, r) for i, r in enumerate(routes)),
+                    key=lambda t: (-t[0], t[2]["id"] not in ("status", "doctor"), t[1]))
     hits = [{k: v for k, v in r.items() if k != "text"} | {"score": s} for s, _, r in ranked if s > 0][:5]
     emit_json({"ok": True, "request": request, "matches": hits,
                "next": hits[0]["next"] if hits else "backroom-forge doctor --json, then backroom-forge capabilities",

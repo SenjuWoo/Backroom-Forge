@@ -8,8 +8,6 @@ __pycache__/
 backroom-forge-v*.zip
 *.backroom-backup-*
 # local development paperwork (kept on the maintainer machine, not published)
-PLAN.md
-STATE.md
 docs/BUNDLE-PROMPT.md
 WORKSPACE_OWNERSHIP.md
 /lesson-inbox/

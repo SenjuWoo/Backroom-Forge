@@ -98,6 +98,6 @@ scope.
    then `backroom-forge doctor --json` must report forge health PASS.
 5. Keep the newest release zip plus one rollback.
 
-Maintainer-local records (not shipped): STATE.md (map, dead ends, next
+Records in the repo, left out of the release zip: STATE.md (map, dead ends, next
 action), PLAN.md (open rows), upstreams.json (dependencies for the bundle's
 update watch). Shipped: QUALITY.md, CHANGELOG.md.

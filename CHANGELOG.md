@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.3 — 2026-12-30
+
+- **GPU layers are no longer forced.** llama-server's own fit places them, so a
+  brain larger than free VRAM offloads the rest. `BACKROOM_GPU_LAYERS` forces a
+  count. Speed with real weights was not measured.
+- **`plan "is the local model running"` answers with `status`**, not the installer.
+
 ## 0.6.2 — 2026-12-18
 
 Agent contract only; no code change.

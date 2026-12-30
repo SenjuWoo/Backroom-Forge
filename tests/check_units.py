@@ -355,6 +355,18 @@ check("vision fallback: port/alias overridden exactly once",
       and "wrong" not in _vf and str(backroom.VISION_PORT) in _vf)
 check("vision fallback: single model + mmproj with owner flags",
       _vf.count("-m") == 1 and _vf.count("--mmproj") == 1 and "-c" in _vf)
+check("gpu layers: left to llama-server's fit by default, on text and vision",
+      "-ngl" not in backroom.build_text_args("m.gguf", 4096) and "-ngl" not in backroom.build_vision_args("m.gguf", None, 4096))
+os.environ["BACKROOM_GPU_LAYERS"] = "40"
+_gl = backroom.build_text_args("m.gguf", 4096)
+del os.environ["BACKROOM_GPU_LAYERS"]
+check("gpu layers: BACKROOM_GPU_LAYERS forces a count", _gl[_gl.index("-ngl") + 1] == "40")
+import contextlib as _cl, io as _io
+_buf = _io.StringIO()
+with _cl.redirect_stdout(_buf):
+    backroom.main(["plan", "is the local model running", "--json"])
+check("plan: a 'is it running' question goes to status, not the installer",
+      json.loads(_buf.getvalue())["next"] == "backroom-forge status --help")
 check("external backend detection", backroom.is_local_managed("http://127.0.0.1:8081/v1") and not backroom.is_local_managed("http://127.0.0.1:5000/v1"))
 
 # --- final audit 2026-12-08: nothing toned down -------------------------------
