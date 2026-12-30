@@ -7,7 +7,7 @@ every release or any change that touches what is scored here.
 Version: 0.6.3
 Commit: 8311dd100651
 Date: 2026-12-30
-Assessor: maintainer session (offline gate, install dry-runs, the new llama.cpp runtime refreshed on this rig through the forge's own code and run live through its start/consult/sleep/stop path with a small Qwen3 test model, doctor through the installed shim); the 0.6.0 assessment stands for everything 0.6.1 does not touch; 0.6.2 changes only the shipped AGENTS.md (learning loop), no code: on 11c0355 `python tests/check_units.py` 248 passed and `install --dry-run` exit 0, so the 0.6.1 scores stand; 0.6.3 drops the forced GPU layers and reroutes status questions: `python tests/check_units.py` 251 passed, `install --dry-run` and `bundle --no-model` exit 0; no model loaded, so speed and placement without `-ngl` are unmeasured
+Assessor: maintainer session (offline gate, install dry-runs, the new llama.cpp runtime refreshed on this rig through the forge's own code and run live through its start/consult/sleep/stop path with a small Qwen3 test model, doctor through the installed shim); the 0.6.0 assessment stands for everything 0.6.1 does not touch; 0.6.2 changes only the shipped AGENTS.md (learning loop), no code: on 11c0355 `python tests/check_units.py` 248 passed and `install --dry-run` exit 0, so the 0.6.1 scores stand; 0.6.3 drops the forced GPU layers and reroutes status questions: `python tests/check_units.py` 252 passed, `install --dry-run` and `bundle --no-model` exit 0; no model loaded, so speed and placement without `-ngl` are unmeasured
 Verdict: usable-with-gaps
 Bar: Hermes-Vision-Forge (sibling forge, same house standard) for install/robustness/presentation; frontier models themselves for raw writing quality
 
