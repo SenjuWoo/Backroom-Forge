@@ -367,6 +367,11 @@ with _cl.redirect_stdout(_buf):
     backroom.main(["plan", "is the local model running", "--json"])
 check("plan: a 'is it running' question goes to status, not the installer",
       json.loads(_buf.getvalue())["next"] == "backroom-forge status --help")
+_buf = _io.StringIO()
+with _cl.redirect_stdout(_buf):
+    backroom.main(["plan", "stop the running model", "--json"])
+check("plan: a request that names a command gets that command",
+      json.loads(_buf.getvalue())["next"] == "backroom-forge stop --help")
 check("external backend detection", backroom.is_local_managed("http://127.0.0.1:8081/v1") and not backroom.is_local_managed("http://127.0.0.1:5000/v1"))
 
 # --- final audit 2026-12-08: nothing toned down -------------------------------

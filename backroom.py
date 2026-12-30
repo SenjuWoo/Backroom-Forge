@@ -4584,9 +4584,10 @@ def cmd_plan(parser, request: str) -> int:
     for r in routes:
         if r["id"] == "status":
             r["text"] += " running alive loaded"
-    # A tie goes to a command that only reads: a question must not answer with an installer.
+    said = _plan_words(request)  # "stop the model" names its command; that wins
+    # Otherwise the score decides, and a tie goes to a command that only reads: a question must not answer with an installer.
     ranked = sorted(((_plan_score(request, r["text"]), i, r) for i, r in enumerate(routes)),
-                    key=lambda t: (-t[0], t[2]["id"] not in ("status", "doctor"), t[1]))
+                    key=lambda t: (t[2]["id"] not in said, -t[0], t[2]["id"] not in ("status", "doctor"), t[1]))
     hits = [{k: v for k, v in r.items() if k != "text"} | {"score": s} for s, _, r in ranked if s > 0][:5]
     emit_json({"ok": True, "request": request, "matches": hits,
                "next": hits[0]["next"] if hits else "backroom-forge doctor --json, then backroom-forge capabilities",

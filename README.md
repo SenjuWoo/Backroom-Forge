@@ -254,6 +254,7 @@ model and the pinned llama.cpp included.
 | `BACKROOM_LOAD_WAIT` | Seconds a model load may take (default 900) |
 | `BACKROOM_LOCK_WAIT` | Seconds to wait for the cross-process GPU lock (default 600) |
 | `BACKROOM_LOAD_MODE` | llama-server `--load-mode` for the text brain: `none` (default, plain reads; fastest cold load from slow or network drives), `auto`, `mmap`, `mlock`, `mmap+mlock`, `dio` |
+| `BACKROOM_GPU_LAYERS` | force this many layers onto the GPU (`-ngl`); unset leaves placement to llama.cpp |
 | `BACKROOM_LOG_FILE` | Where the forge log goes (default `logs/backroom.log`, rotated at 1 MB) |
 | `BACKROOM_BASE_URL` | Use another OpenAI-compatible backend for text (never started or stopped here) |
 | `BACKROOM_VISION_ROOT` | Where Hermes-Vision-Forge lives (default: the sibling folder) |
